@@ -193,6 +193,7 @@ export interface EventRetentionGap {
 }
 
 export interface EventStreamCallbacks {
+  onOpen?: () => void
   onDelivery: (delivery: EventDelivery) => void
   onCheckpoint: (checkpoint: EventCheckpoint) => void
   onRetentionGap: (gap: EventRetentionGap) => void
@@ -316,6 +317,7 @@ export class IndustrialEventStream {
       if (!response.body) throw new Error('No event stream response body')
 
       this.connected = true
+      this.callbacks.onOpen?.()
       this.reconnectAttempts = 0
       this.authRenewed = false
       const reader = response.body.getReader()

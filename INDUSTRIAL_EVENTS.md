@@ -60,7 +60,10 @@ subscription cursors.
 The subscriptions view keeps each registration's immutable filter and cursor state
 separate. Streaming and sync never acknowledge implicitly. Deliveries—including
 at-least-once duplicates—remain visible until the operator explicitly acknowledges
-through an event or checkpoint. Registration-scoped retention gaps remain visible
+through an event or checkpoint. A checkpoint covers deliveries observed before
+that checkpoint. Deliveries received while its acknowledgment is in flight stay
+visible. Stop the stream to make Sync available for the subscription.
+Registration-scoped retention gaps remain visible
 without blocking healthy registrations.
 
 The Explorer persists a random, non-secret event client identity per server URL so

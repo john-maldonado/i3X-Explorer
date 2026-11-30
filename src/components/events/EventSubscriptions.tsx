@@ -89,6 +89,7 @@ export function EventSubscriptions({
 
   const action = async (key: string, work: () => Promise<unknown>) => {
     setBusy(key)
+    setFormError(null)
     try {
       await work()
     } catch (caught) {
@@ -148,9 +149,14 @@ export function EventSubscriptions({
               {capabilities.stream && (streaming.has(subscription.subscriptionId) ? (
                 <button className={quietButtonClass} onClick={() => transport.stopStream(subscription.subscriptionId)}>Stop stream</button>
               ) : (
-                <button className={quietButtonClass} onClick={() => transport.startStream(subscription.subscriptionId)}>Start stream</button>
+                <button className={quietButtonClass} disabled={busy === `sync:${subscription.subscriptionId}`} onClick={() => transport.startStream(subscription.subscriptionId)}>Start stream</button>
               ))}
-              <button className={quietButtonClass} onClick={() => void action(`sync:${subscription.subscriptionId}`, () => transport.sync(subscription.subscriptionId))}>Sync</button>
+              <button
+                className={quietButtonClass}
+                disabled={streaming.has(subscription.subscriptionId) || busy === `sync:${subscription.subscriptionId}`}
+                title={streaming.has(subscription.subscriptionId) ? 'Stop the stream to sync this subscription' : undefined}
+                onClick={() => void action(`sync:${subscription.subscriptionId}`, () => transport.sync(subscription.subscriptionId))}
+              >Sync</button>
               <button className={`${quietButtonClass} text-i3x-error`} onClick={() => void action(`delete:${subscription.subscriptionId}`, () => transport.deleteSubscription(subscription.subscriptionId))}>Delete</button>
             </>
           )}

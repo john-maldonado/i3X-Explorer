@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { IndustrialEventStream, type EventAcknowledgment, type EventBatch, type EventErrorEnvelope, type EventRegistrationSpec } from '../../api/events'
+import { IndustrialEventStream, type EventAcknowledgment, type EventBatch, type EventDelivery, type EventErrorEnvelope, type EventRegistrationSpec } from '../../api/events'
 import { getClient } from '../../api/client'
 import { useConnectionStore } from '../../stores/connection'
 import { useEventsStore } from '../../stores/events'
@@ -27,6 +27,7 @@ function gapFromBatch(registrationId: string, error: EventErrorEnvelope) {
 
 export function EventTransportProvider({ children }: { children: ReactNode }) {
   const streams = useRef(new Map<string, IndustrialEventStream>())
+  const polling = useRef(new Set<string>())
   const isConnected = useConnectionStore(state => state.isConnected)
 
   const stopStream = useCallback((subscriptionId: string) => {
@@ -55,19 +56,31 @@ export function EventTransportProvider({ children }: { children: ReactNode }) {
     const client = getClient()
     if (!client) return
     const subscriptions = await client.listEventSubscriptions()
-    useEventsStore.getState().setSubscriptions(subscriptions)
+    if (getClient() === client) useEventsStore.getState().setSubscriptions(subscriptions)
   }, [])
 
   const startStream = useCallback((subscriptionId: string) => {
-    if (streams.current.has(subscriptionId)) return
+    if (streams.current.has(subscriptionId) || polling.current.has(subscriptionId)) return
     const client = getClient()
     if (!client) return
     const config = client.getEventStreamConfig(subscriptionId)
     const postBody = config.postBody as { clientId: string; subscriptionId: string }
+    const lastDelivery = new Map<string, EventDelivery>()
     const stream = new IndustrialEventStream(config.url, postBody, {
-      onDelivery: delivery => useEventsStore.getState().addDelivery(subscriptionId, delivery),
-      onCheckpoint: checkpoint => useEventsStore.getState().setCheckpoint(subscriptionId, checkpoint),
-      onRetentionGap: gap => useEventsStore.getState().setRetentionGap(subscriptionId, gap),
+      onOpen: () => lastDelivery.clear(),
+      onDelivery: delivery => {
+        if (getClient() !== client) return
+        lastDelivery.set(delivery.registrationId, delivery)
+        useEventsStore.getState().addDelivery(subscriptionId, delivery)
+      },
+      onCheckpoint: checkpoint => {
+        if (getClient() === client) useEventsStore.getState().setCheckpoint(
+          subscriptionId, checkpoint, lastDelivery.get(checkpoint.registrationId) ?? null,
+        )
+      },
+      onRetentionGap: gap => {
+        if (getClient() === client) useEventsStore.getState().setRetentionGap(subscriptionId, gap)
+      },
       onError: error => {
         useEventsStore.getState().setError(subscriptionId, errorMessage(error))
         stopStream(subscriptionId)
@@ -82,15 +95,25 @@ export function EventTransportProvider({ children }: { children: ReactNode }) {
   const sync = useCallback(async (subscriptionId: string, limit = 100) => {
     const client = getClient()
     if (!client) throw new Error('Not connected')
-    const batch = await client.syncEvents(subscriptionId, undefined, limit)
+    if (streams.current.has(subscriptionId)) throw new Error('Stop this subscription stream before syncing.')
+    if (polling.current.has(subscriptionId)) throw new Error('A sync is already in progress.')
+    polling.current.add(subscriptionId)
+    let batch: EventBatch
+    try {
+      batch = await client.syncEvents(subscriptionId, undefined, limit)
+    } finally {
+      polling.current.delete(subscriptionId)
+    }
+    if (getClient() !== client) return batch
     const store = useEventsStore.getState()
     for (const registration of batch.registrations) {
-      for (const delivery of registration.deliveries ?? []) store.addDelivery(subscriptionId, delivery)
+      const deliveries = registration.deliveries ?? []
+      for (const delivery of deliveries) store.addDelivery(subscriptionId, delivery)
       if (registration.checkpointCursor) {
         store.setCheckpoint(subscriptionId, {
           registrationId: registration.registrationId,
           cursor: registration.checkpointCursor,
-        })
+        }, deliveries[deliveries.length - 1] ?? null)
       }
       if (registration.error) {
         store.setRetentionGap(subscriptionId, gapFromBatch(registration.registrationId, registration.error))
@@ -102,11 +125,15 @@ export function EventTransportProvider({ children }: { children: ReactNode }) {
   const acknowledge = useCallback(async (subscriptionId: string, acknowledgment: EventAcknowledgment) => {
     const client = getClient()
     if (!client) throw new Error('Not connected')
+    const boundary = useEventsStore.getState().acknowledgmentBoundary(
+      subscriptionId, acknowledgment.registrationId, acknowledgment.cursor,
+    )
     await client.acknowledgeEvents(subscriptionId, [acknowledgment])
+    if (getClient() !== client) return
     useEventsStore.getState().acknowledgeThrough(
       subscriptionId,
       acknowledgment.registrationId,
-      acknowledgment.cursor,
+      boundary,
     )
     await refresh()
   }, [refresh])

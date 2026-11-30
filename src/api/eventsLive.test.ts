@@ -20,24 +20,36 @@ describe.skipIf(!liveUrl)('Industrial Events live server', () => {
       expect((await client.getEventTypes({ elementId: 'conformance.BatchCompleted' })).length).toBeGreaterThan(0)
       expect((await client.getEventDeclarations({ declarationId: 'demo-batch-completed' }))[0].elementId).toBe('demo-batch-completed')
 
+      const mixer = await client.getObject('conformance.mount.mixer1')
+      const mounts = await client.getEventDeclarations({ relatedElementId: mixer.elementId })
+      const inherited = mounts.find(mount => mount.instanceElementId === mixer.elementId)
+      expect(inherited?.elementId).toBe('conformance.mount.mixer1-completed')
+      const templates = await client.getEventDeclarations({ templateForTypeElementId: mixer.typeId })
+      expect(templates.some(template => template.elementId === inherited!.inheritedFrom)).toBe(true)
+      const siblingMounts = await client.getEventDeclarations({ relatedElementId: 'conformance.mount.mixer2' })
+      const shared = mounts.find(mount => mount.elementId === 'conformance.mount.shared')!
+      expect(siblingMounts.find(mount => mount.elementId === shared.elementId)).toEqual(shared)
+      expect(await client.getEventDeclarations({ declarationId: shared.elementId })).toEqual([shared])
+      const filter = { declarationIds: [inherited!.elementId], correlationIds: [runId] }
+
       const input = {
         eventId,
         eventType: { elementId: 'conformance.BatchCompleted', version: 1 },
         occurredAt: new Date().toISOString(),
         source,
-        declarationId: 'demo-batch-completed',
+        declarationId: inherited!.elementId,
         correlationId: runId,
         payload: { batchNumber: 42, actualWeightLb: 100.5 },
       }
       expect((await client.publishEvent(input)).duplicate).toBe(false)
       expect((await client.publishEvent(input)).duplicate).toBe(true)
       expect((await client.getEvent(eventId)).eventType.version).toBe(1)
-      const page = await client.queryEvents({ filter: { correlationIds: [runId] }, timeBasis: 'recordedAt' })
+      const page = await client.queryEvents({ filter, timeBasis: 'recordedAt' })
       expect(page.events.map(event => event.eventId)).toEqual([eventId])
 
       const replaySpec: EventRegistrationSpec = {
         registrationId: 'replay',
-        filter: { correlationIds: [runId] },
+        filter,
         start: { mode: 'replay', recordedFrom: '2000-01-01T00:00:00Z' },
       }
       const replay = await client.createEventSubscription([replaySpec])
@@ -52,7 +64,7 @@ describe.skipIf(!liveUrl)('Industrial Events live server', () => {
       const liveSource = `${source}-sse`
       const live = await client.createEventSubscription([{
         registrationId: 'live',
-        filter: { sources: [liveSource] },
+        filter: { declarationIds: [inherited!.elementId], sources: [liveSource] },
         start: { mode: 'live' },
       }])
       subscriptions.push(live.subscriptionId)

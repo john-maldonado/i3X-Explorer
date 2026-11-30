@@ -22,6 +22,10 @@ export interface EventWorkspaceIntent {
   requestId: number
 }
 
+interface VisibleCheckpoint extends EventCheckpoint {
+  through: EventDelivery | null
+}
+
 interface EventState {
   eventTypes: IndustrialEventType[]
   declarations: EventDeclaration[]
@@ -40,7 +44,7 @@ interface EventState {
   subscriptions: EventSubscription[]
   streaming: Set<string>
   deliveries: Map<string, EventDelivery[]>
-  checkpoints: Map<string, EventCheckpoint>
+  checkpoints: Map<string, VisibleCheckpoint>
   retentionGaps: Map<string, EventRetentionGap>
   errors: Map<string, string>
 
@@ -57,10 +61,11 @@ interface EventState {
   setSubscriptions: (subscriptions: EventSubscription[]) => void
   setStreaming: (subscriptionId: string, streaming: boolean) => void
   addDelivery: (subscriptionId: string, delivery: EventDelivery) => void
-  setCheckpoint: (subscriptionId: string, checkpoint: EventCheckpoint) => void
+  setCheckpoint: (subscriptionId: string, checkpoint: EventCheckpoint, lastDelivery: EventDelivery | null) => void
   setRetentionGap: (subscriptionId: string, gap: EventRetentionGap) => void
   setError: (subscriptionId: string, error: string | null) => void
-  acknowledgeThrough: (subscriptionId: string, registrationId: string, cursor: string) => void
+  acknowledgmentBoundary: (subscriptionId: string, registrationId: string, cursor: string) => EventDelivery | null
+  acknowledgeThrough: (subscriptionId: string, registrationId: string, through: EventDelivery | null) => void
   removeSubscription: (subscriptionId: string) => void
   removeRegistration: (subscriptionId: string, registrationId: string) => void
   reset: () => void
@@ -84,7 +89,7 @@ const EMPTY = {
   subscriptions: [] as EventSubscription[],
   streaming: new Set<string>(),
   deliveries: new Map<string, EventDelivery[]>(),
-  checkpoints: new Map<string, EventCheckpoint>(),
+  checkpoints: new Map<string, VisibleCheckpoint>(),
   retentionGaps: new Map<string, EventRetentionGap>(),
   errors: new Map<string, string>(),
 }
@@ -160,9 +165,15 @@ export const useEventsStore = create<EventState>((set, get) => ({
     set({ deliveries })
   },
 
-  setCheckpoint: (subscriptionId, checkpoint) => {
+  setCheckpoint: (subscriptionId, checkpoint, lastDelivery) => {
+    const key = eventRegistrationKey(subscriptionId, checkpoint.registrationId)
     const checkpoints = new Map(get().checkpoints)
-    checkpoints.set(eventRegistrationKey(subscriptionId, checkpoint.registrationId), checkpoint)
+    // A replay can revisit A after the UI already shows A and B. Its checkpoint
+    // only covers A. Anchor to the first observed copy of that occurrence.
+    const through = lastDelivery
+      ? get().deliveries.get(key)?.find(item => item.event.eventId === lastDelivery.event.eventId) ?? null
+      : null
+    checkpoints.set(key, { ...checkpoint, through })
     set({ checkpoints })
   },
 
@@ -179,29 +190,31 @@ export const useEventsStore = create<EventState>((set, get) => ({
     set({ errors })
   },
 
-  acknowledgeThrough: (subscriptionId, registrationId, cursor) => {
+  acknowledgmentBoundary: (subscriptionId, registrationId, cursor) => {
+    const key = eventRegistrationKey(subscriptionId, registrationId)
+    const checkpoint = get().checkpoints.get(key)
+    if (checkpoint?.cursor === cursor) return checkpoint.through
+    const queued = get().deliveries.get(key) ?? []
+    const delivery = queued.find(item => item.cursor === cursor)
+    return delivery ? queued.find(item => item.event.eventId === delivery.event.eventId) ?? null : null
+  },
+
+  acknowledgeThrough: (subscriptionId, registrationId, through) => {
     const key = eventRegistrationKey(subscriptionId, registrationId)
     const deliveries = new Map(get().deliveries)
     const queued = deliveries.get(key) ?? []
-    const index = queued.findIndex(item => item.cursor === cursor)
-    // A checkpoint follows every earlier matching delivery that was examined.
-    // If the cursor is that checkpoint, the whole visible prefix is covered.
-    if (index >= 0) deliveries.set(key, queued.slice(index + 1))
-    else if (get().checkpoints.get(key)?.cursor === cursor) deliveries.set(key, [])
+    // Use the boundary captured before the ACK request. Deliveries and
+    // checkpoints may arrive or be acknowledged while that request is in flight.
+    if (through) {
+      const index = queued.indexOf(through)
+      if (index >= 0) {
+        const covered = new Set(queued.slice(0, index + 1).map(item => item.event.eventId))
+        deliveries.set(key, queued.slice(index + 1).filter(item => !covered.has(item.event.eventId)))
+      }
+    }
 
-    const subscriptions = get().subscriptions.map(subscription =>
-      subscription.subscriptionId !== subscriptionId
-        ? subscription
-        : {
-            ...subscription,
-            registrations: subscription.registrations.map(registration =>
-              registration.registrationId === registrationId
-                ? { ...registration, acknowledgedCursor: cursor }
-                : registration
-            ),
-          }
-    )
-    set({ deliveries, subscriptions })
+    // Refresh reads the authoritative acknowledged cursor, including stale ACKs.
+    set({ deliveries })
   },
 
   removeSubscription: subscriptionId => {

@@ -9,6 +9,8 @@ import { EventTransportProvider } from './EventTransport'
 import { EventsView } from './EventsView'
 import { EventDeclarationTreeDetail } from './EventTreeDetails'
 import { EventHistory } from './EventHistory'
+import { EventSubscriptions } from './EventSubscriptions'
+import { IndustrialEventStream } from '../../api/events'
 
 function response(result: unknown): Response {
   const body = { success: true, result }
@@ -100,6 +102,31 @@ describe('Industrial Events workspace', () => {
       tab: 'subscriptions',
       declarationId: 'pump-alarm',
     })
+  })
+
+  it('disables Sync from stream start until the operator stops the stream', () => {
+    createClient('http://server')
+    useConnectionStore.getState().setConnected(true)
+    useEventsStore.getState().setSubscriptions([{ clientId: 'test', subscriptionId: 'sub', registrations: [] }])
+    const connect = vi.spyOn(IndustrialEventStream.prototype, 'connect').mockImplementation(() => {})
+    try {
+      render(
+        <EventTransportProvider>
+          <EventSubscriptions
+            capabilities={{ version: '0.4.0', stream: true, publish: true, replay: true, resume: true, declarations: true, payloadFilter: true }}
+            eventTypes={[]}
+          />
+        </EventTransportProvider>,
+      )
+      const sync = screen.getByRole('button', { name: 'Sync' }) as HTMLButtonElement
+      fireEvent.click(screen.getByRole('button', { name: 'Start stream' }))
+      expect(connect).toHaveBeenCalledOnce()
+      expect(sync.disabled).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Stop stream' }))
+      expect(sync.disabled).toBe(false)
+    } finally {
+      connect.mockRestore()
+    }
   })
 
   it('runs a declaration-scoped history query when opened from a mount', async () => {
