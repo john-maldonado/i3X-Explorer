@@ -29,6 +29,21 @@ Product page: https://www.acetechnologies.net/i3x/ (source lives in the `ace-tec
 - Tree auto-refresh: expanding a branch re-fetches from the server; 30s background poll keeps expanded branches current
 - Light and dark theme with toggle button (follows OS preference by default)
 
+### Industrial Events extension (feature branch)
+
+When a server advertises the optional Industrial Events v0.4 capability through
+`GET /info`, the toolbar exposes an **Events** workspace. It supports versioned
+event types and declarations, immutable occurrence publication, structured
+historical queries with snapshot pagination and coverage reporting, and durable
+subscriptions with independent registrations. Live SSE, replay, resume,
+retention-gap reporting, sync, and explicit cumulative acknowledgment are shown
+only when the corresponding server capability is advertised. Event payloads are
+restricted to JSON objects.
+
+The extension does not alter i3X 1.0 object browsing or object subscriptions.
+See [INDUSTRIAL_EVENTS.md](INDUSTRIAL_EVENTS.md) for implementation status,
+reliability behavior, and the opt-in PostgreSQL integration test.
+
 ### New Features in 1.1.0
 - Insights: reports for anomalies, naming conventions, data quality, deviations and splits, plus a type atlas and a model overview with summary cards.
 - Relationship graphs: radial and tree layouts built around the selected element, with an adjustable depth. They have a legend and search, and the export to PNG. This replaces the old single graph bullet.

@@ -18,6 +18,7 @@ i3x-explorer/
 │   ├── App.tsx             # Root component
 │   ├── api/                # I3X API client
 │   │   ├── client.ts       # HTTP client (fetch-based)
+│   │   ├── events.ts       # Industrial Events v0.4 models and SSE transport
 │   │   ├── types.ts        # TypeScript interfaces
 │   │   └── subscription.ts # SSE subscription handler
 │   ├── components/         # UI components
@@ -28,10 +29,12 @@ i3x-explorer/
 │   │   ├── tree/           # TreeView for hierarchy browsing
 │   │   ├── details/        # Namespace/ObjectType detail, ValueDisplay, ElementStatus
 │   │   ├── connection/     # ConnectionDialog
+│   │   ├── events/         # Event catalog, history, publication, subscriptions
 │   │   └── subscriptions/  # SubscriptionTransport, SubscriptionsDrawer/View, TrendView
 │   ├── stores/             # Zustand state management
 │   │   ├── connection.ts   # Server connection state
 │   │   ├── explorer.ts     # Tree/selection state
+│   │   ├── events.ts       # Event deliveries, checkpoints, gaps, stream state
 │   │   └── subscriptions.ts# Active subscriptions & live values
 │   └── styles/             # Tailwind CSS
 ├── build/                  # Build resources (icons, entitlements)
@@ -289,6 +292,32 @@ The `scripts/generate-icons.sh` script generates platform-specific icons:
 - `POST /subscriptions/{id}/unregister`: remove monitored items
 - `GET /subscriptions/{id}/stream`: SSE stream (QoS0)
 - `POST /subscriptions/{id}/sync`: poll queued updates (QoS2)
+
+### Industrial Events v0.4 (optional extension)
+
+- `GET /eventTypes`, `GET /eventDeclarations`: catalog discovery
+- `POST /events`, `GET /events/{eventId}`, `POST /events/query`: durable publication and history
+- `POST /eventSubscriptions`, `GET /eventSubscriptions`: create/list subscriptions
+- `POST /eventSubscriptions/{id}/registrations`: add an independent registration
+- `DELETE /eventSubscriptions/{id}/registrations/{registrationId}`: unregister
+- `POST /eventSubscriptions/{id}/sync`, `POST /eventSubscriptions/{id}/acknowledgments`: delivery and cumulative ACK
+- `POST /eventSubscriptions/{id}/stream`: named SSE delivery, checkpoint, and retention-gap frames
+- `DELETE /eventSubscriptions/{id}`: delete a subscription
+
+The Events workspace is capability gated. `EventTransportProvider` stays mounted
+above page navigation so streams survive tab changes. It never auto-acknowledges,
+coalesces, or hides at-least-once duplicates. The random event client identity is
+non-secret, stable per server URL in local storage, and used to rediscover durable
+subscriptions after restart. Snapshot tokens from historical queries are not
+treated as consumption cursors.
+
+Run the live PostgreSQL contract check only when a compatible demo server is
+already running:
+
+```powershell
+$env:I3X_EVENTS_LIVE_URL='http://127.0.0.1:8766'
+npx vitest run src/api/eventsLive.test.ts
+```
 
 ## Request Patterns
 

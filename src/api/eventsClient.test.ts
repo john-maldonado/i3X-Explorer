@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { I3XClient } from './client'
+import { eventClientIdFor, I3XClient } from './client'
 import type { EventRegistrationSpec, PublishEventInput } from './events'
 import { HttpStatusError } from './subscription'
 
@@ -57,6 +57,17 @@ const subscription = {
 
 describe('I3XClient Industrial Events v0.4', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('persists a non-secret event subscription owner identity per server URL', () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    })
+    const first = eventClientIdFor('http://server/v1')
+    expect(eventClientIdFor('http://server/v1/')).toBe(first)
+    expect(eventClientIdFor('http://other/v1')).not.toBe(first)
+  })
 
   it('keeps the advertised event capability block', async () => {
     stubFetch({
