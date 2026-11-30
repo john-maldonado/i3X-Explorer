@@ -38,6 +38,7 @@ import {
 } from './normalize'
 import { processObjectResponse } from './objectCatalog'
 import { describeGetNamespaces, describeGetObjectTypes, describeGetObjects, describeGetRelationshipTypes } from './requestShape'
+import { schemaRevision, validateFilterRevisions } from './events'
 import type { RequestDescriptor } from './requestShape'
 import type {
   EventAcknowledgment,
@@ -578,14 +579,19 @@ export class I3XClient {
   async getEventTypes(filters: {
     namespaceUri?: string
     elementId?: string
-    version?: string
+    version?: number
   } = {}): Promise<IndustrialEventType[]> {
     const params = new URLSearchParams()
     if (filters.namespaceUri !== undefined) params.set('namespaceUri', filters.namespaceUri)
     if (filters.elementId !== undefined) params.set('elementId', filters.elementId)
-    if (filters.version !== undefined) params.set('version', filters.version)
+    if (filters.version !== undefined) params.set('version', String(schemaRevision(filters.version)))
     const query = params.toString()
-    return this.request<IndustrialEventType[]>('GET', `/eventtypes${query ? `?${query}` : ''}`)
+    const types = await this.request<IndustrialEventType[]>('GET', `/eventtypes${query ? `?${query}` : ''}`)
+    for (const type of types) {
+      schemaRevision(type.version)
+      if (type.baseType !== undefined) schemaRevision(type.baseType.version)
+    }
+    return types
   }
 
   async getEventDeclarations(filters: {
@@ -600,10 +606,13 @@ export class I3XClient {
       if (value !== undefined) params.set(key, value)
     }
     const query = params.toString()
-    return this.request<EventDeclaration[]>('GET', `/eventdeclarations${query ? `?${query}` : ''}`)
+    const declarations = await this.request<EventDeclaration[]>('GET', `/eventdeclarations${query ? `?${query}` : ''}`)
+    for (const declaration of declarations) declaration.supportedVersions.forEach(schemaRevision)
+    return declarations
   }
 
   async publishEvent(event: PublishEventInput): Promise<PublishReceipt> {
+    schemaRevision(event.eventType.version)
     if (!event.payload || typeof event.payload !== 'object' || Array.isArray(event.payload)) {
       throw new TypeError('Event payload must be a JSON object')
     }
@@ -611,36 +620,51 @@ export class I3XClient {
   }
 
   async getEvent(eventId: string): Promise<IndustrialEvent> {
-    return this.request<IndustrialEvent>('GET', `/events/${encodeURIComponent(eventId)}`)
+    const event = await this.request<IndustrialEvent>('GET', `/events/${encodeURIComponent(eventId)}`)
+    schemaRevision(event.eventType.version)
+    return event
   }
 
   async queryEvents(query: EventQuery = {}): Promise<EventPage> {
-    return this.request<EventPage>('POST', '/events/query', query)
+    validateFilterRevisions(query.filter)
+    const page = await this.request<EventPage>('POST', '/events/query', query)
+    for (const event of page.events) schemaRevision(event.eventType.version)
+    return page
   }
 
   async createEventSubscription(
     registrations?: EventRegistrationSpec[],
     displayName?: string,
   ): Promise<EventSubscription> {
-    return this.request<EventSubscription>('POST', '/eventsubscriptions', {
+    registrations?.forEach(registration => validateFilterRevisions(registration.filter))
+    const subscription = await this.request<EventSubscription>('POST', '/eventsubscriptions', {
       clientId: this.eventClientId,
       ...(displayName !== undefined ? { displayName } : {}),
       ...(registrations !== undefined ? { registrations } : {}),
     })
+    for (const registration of subscription.registrations) validateFilterRevisions(registration.filter)
+    return subscription
   }
 
   async listEventSubscriptions(): Promise<EventSubscription[]> {
-    return this.request<EventSubscription[]>('POST', '/eventsubscriptions/list', {
+    const subscriptions = await this.request<EventSubscription[]>('POST', '/eventsubscriptions/list', {
       clientId: this.eventClientId,
     })
+    for (const subscription of subscriptions) {
+      for (const registration of subscription.registrations) validateFilterRevisions(registration.filter)
+    }
+    return subscriptions
   }
 
   async registerEvents(subscriptionId: string, registration: EventRegistrationSpec): Promise<EventRegistration> {
-    return this.request<EventRegistration>('POST', '/eventsubscriptions/register', {
+    validateFilterRevisions(registration.filter)
+    const result = await this.request<EventRegistration>('POST', '/eventsubscriptions/register', {
       clientId: this.eventClientId,
       subscriptionId,
       registration,
     })
+    validateFilterRevisions(result.filter)
+    return result
   }
 
   async unregisterEvents(subscriptionId: string, registrationId: string): Promise<void> {
@@ -663,12 +687,16 @@ export class I3XClient {
     acknowledgments?: EventAcknowledgment[],
     limit?: number,
   ): Promise<EventBatch> {
-    return this.request<EventBatch>('POST', '/eventsubscriptions/sync', {
+    const batch = await this.request<EventBatch>('POST', '/eventsubscriptions/sync', {
       clientId: this.eventClientId,
       subscriptionId,
       ...(acknowledgments !== undefined ? { acknowledgments } : {}),
       ...(limit !== undefined ? { limit } : {}),
     })
+    for (const registration of batch.registrations) {
+      for (const delivery of registration.deliveries ?? []) schemaRevision(delivery.event.eventType.version)
+    }
+    return batch
   }
 
   async acknowledgeEvents(subscriptionId: string, acknowledgments: EventAcknowledgment[]): Promise<void> {

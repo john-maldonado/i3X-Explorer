@@ -265,19 +265,19 @@ describe('buildTreeRows: Industrial Events browser', () => {
     namespaceUri: 'urn:i3x:conformance',
     sourceTypeId: 'BatchCompleted',
     displayName: 'Batch Completed',
-    version: '1.0.0',
+    version: 1,
     schema: { type: 'object' },
   }
   const declaration = {
     elementId: 'demo-batch-completed',
     displayName: 'Demo Batch Completed',
     eventTypeId: 'conformance.BatchCompleted',
-    supportedVersions: ['1.0.0'],
+    supportedVersions: [1],
     status: 'active' as const,
   }
   const occurrence = {
     eventId: 'batch-42',
-    eventType: { elementId: 'conformance.BatchCompleted', version: '1.0.0' },
+    eventType: { elementId: 'conformance.BatchCompleted', version: 1 },
     occurredAt: '2026-11-30T12:00:00Z',
     recordedAt: '2026-11-30T12:00:01Z',
     source: 'line-1',
@@ -314,7 +314,7 @@ describe('buildTreeRows: Industrial Events browser', () => {
     expect(rows[declarationsIndex]).toMatchObject({ parentIndex: eventsIndex, count: 1 })
     expect(rows[occurrencesIndex]).toMatchObject({ parentIndex: eventsIndex, count: 1 })
     expect(rows.find(row => row.kind === 'node' && row.nodeType === 'eventType'))
-      .toMatchObject({ label: 'Batch Completed · 1.0.0', parentIndex: typesIndex })
+      .toMatchObject({ label: 'Batch Completed · 1', parentIndex: typesIndex })
     expect(rows.find(row => row.kind === 'node' && row.nodeType === 'eventDeclaration'))
       .toMatchObject({ label: 'Demo Batch Completed', parentIndex: declarationsIndex })
     expect(rows.find(row => row.kind === 'node' && row.nodeType === 'eventOccurrence'))

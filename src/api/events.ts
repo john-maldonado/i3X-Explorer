@@ -15,7 +15,7 @@ export interface EventCapabilities {
 
 export interface EventTypeRef {
   elementId: string
-  version: string
+  version: number
 }
 
 export interface EventReference {
@@ -28,7 +28,7 @@ export interface IndustrialEventType {
   namespaceUri: string
   sourceTypeId: string
   displayName: string
-  version: string
+  version: number
   baseType?: EventTypeRef
   abstract?: boolean
   schema: Record<string, unknown>
@@ -38,7 +38,7 @@ export interface EventDeclaration {
   elementId: string
   displayName: string
   eventTypeId: string
-  supportedVersions: string[]
+  supportedVersions: number[]
   status: 'active' | 'retired'
   references?: EventReference[]
   templateForTypeElementId?: string
@@ -90,6 +90,18 @@ export interface EventFilter {
   correlationIds?: string[]
   causationIds?: string[]
   predicates?: EventPredicate[]
+}
+
+/** Check the JSON number before serializing a request or exposing server data. */
+export function schemaRevision(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2147483647) {
+    throw new TypeError('Event schema revision must be an integer between 1 and 2147483647')
+  }
+  return value
+}
+
+export function validateFilterRevisions(filter: EventFilter | undefined): void {
+  for (const ref of filter?.typeVersions ?? []) schemaRevision(ref.version)
 }
 
 export type EventStart =
@@ -340,7 +352,9 @@ export class IndustrialEventStream {
         throw new Error('data is not a JSON object')
       }
       if (frame.event === 'industrial-event') {
-        this.callbacks.onDelivery(data as EventDelivery)
+        const delivery = data as EventDelivery
+        schemaRevision(delivery.event.eventType.version)
+        this.callbacks.onDelivery(delivery)
       } else if (frame.event === 'checkpoint') {
         this.callbacks.onCheckpoint(data as EventCheckpoint)
       } else if (frame.event === 'retention-gap') {

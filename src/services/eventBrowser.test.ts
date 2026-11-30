@@ -17,15 +17,15 @@ describe('event sidebar browser loading', () => {
     })
     vi.spyOn(client, 'getEventTypes').mockResolvedValue([{
       elementId: 'demo.Alarm', namespaceUri: 'urn:demo', sourceTypeId: 'Alarm',
-      displayName: 'Alarm', version: '1.0.0', schema: { type: 'object' },
+      displayName: 'Alarm', version: 1, schema: { type: 'object' },
     }])
     vi.spyOn(client, 'getEventDeclarations').mockResolvedValue([{
       elementId: 'pump-alarm', displayName: 'Pump alarm', eventTypeId: 'demo.Alarm',
-      supportedVersions: ['1.0.0'], status: 'active',
+      supportedVersions: [1], status: 'active',
     }])
     vi.spyOn(client, 'queryEvents').mockResolvedValue({
       events: [{
-        eventId: 'alarm-1', eventType: { elementId: 'demo.Alarm', version: '1.0.0' },
+        eventId: 'alarm-1', eventType: { elementId: 'demo.Alarm', version: 1 },
         occurredAt: '2026-11-30T12:00:00Z', recordedAt: '2026-11-30T12:00:01Z',
         source: 'pump-1', references: [], payload: { code: 7 },
       }],
@@ -49,7 +49,7 @@ describe('event sidebar browser loading', () => {
     })
     vi.spyOn(client, 'getEventTypes').mockResolvedValue([{
       elementId: 'demo.Alarm', namespaceUri: 'urn:demo', sourceTypeId: 'Alarm',
-      displayName: 'Alarm', version: '1.0.0', schema: { type: 'object' },
+      displayName: 'Alarm', version: 1, schema: { type: 'object' },
     }])
     vi.spyOn(client, 'queryEvents').mockRejectedValue(new Error('history offline'))
 
@@ -70,7 +70,7 @@ describe('event sidebar browser loading', () => {
     })
     const getDeclarations = vi.spyOn(client, 'getEventDeclarations').mockResolvedValue([{
       elementId: 'pump-alarm', displayName: 'Pump alarm', eventTypeId: 'demo.Alarm',
-      supportedVersions: ['1.0.0'], status: 'active', instanceElementId: 'pump-1',
+      supportedVersions: [1], status: 'active', instanceElementId: 'pump-1',
     }])
 
     await refreshObjectDeclarations(client, ['pump-1'])
@@ -86,7 +86,7 @@ describe('event sidebar browser loading', () => {
     })
     const getDeclarations = vi.spyOn(client, 'getEventDeclarations').mockResolvedValue([{
       elementId: 'pump-alarm-template', displayName: 'Pump alarm template', eventTypeId: 'demo.Alarm',
-      supportedVersions: ['1.0.0'], status: 'active', templateForTypeElementId: 'PumpType',
+      supportedVersions: [1], status: 'active', templateForTypeElementId: 'PumpType',
     }])
 
     await refreshTypeDeclarationTemplates(client, ['PumpType'])

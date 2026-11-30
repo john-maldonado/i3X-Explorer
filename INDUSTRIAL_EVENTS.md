@@ -70,10 +70,10 @@ stops local streams but does not delete event subscriptions.
 ## Specification notes
 
 - Event payloads are JSON objects. Arrays, scalar values, and `null` are rejected.
-- Exact schema versions travel on every occurrence; declarations refer to event
-  type identity rather than one version.
-- Semantic-version meaning remains an RFC/OpenAPI ambiguity. The Explorer transports
-  version strings without inventing stricter client rules.
+- Every occurrence identifies its exact immutable event schema revision. Revisions
+  are JSON integers from 1 through 2147483647, scoped to the event type.
+  Revision numbers may have gaps and carry no compatibility guarantee.
+  Declarations list the revisions they currently support.
 - Cursors are opaque. Expiration, registry cleanup, retention evidence, principal
   scope, and production authorization remain server responsibilities.
 - The official demo exposes routes at its ASGI root and may rely on deployment

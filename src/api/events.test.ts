@@ -24,7 +24,7 @@ function streamResponse(...chunks: string[]): Response {
 
 const event = {
   eventId: 'evt-1',
-  eventType: { elementId: 'Alarm', version: '1.0.0' },
+  eventType: { elementId: 'Alarm', version: 1 },
   occurredAt: '2026-11-29T12:00:00Z',
   recordedAt: '2026-11-29T12:00:01Z',
   source: 'press-1',

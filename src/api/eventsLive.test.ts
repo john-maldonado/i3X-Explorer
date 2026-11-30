@@ -7,7 +7,8 @@ const liveUrl = process.env.I3X_EVENTS_LIVE_URL
 describe.skipIf(!liveUrl)('Industrial Events live server', () => {
   it('discovers, publishes, queries, replays, acknowledges, and streams', async () => {
     const runId = crypto.randomUUID().split('-').join('')
-    const client = new I3XClient(liveUrl!)
+    const token = process.env.I3X_TEST_TOKEN
+    const client = new I3XClient(liveUrl!, token ? { type: 'bearer', token } : undefined)
     const eventId = `explorer-live-${runId}`
     const source = `explorer-${runId}`
     const subscriptions: string[] = []
@@ -21,7 +22,7 @@ describe.skipIf(!liveUrl)('Industrial Events live server', () => {
 
       const input = {
         eventId,
-        eventType: { elementId: 'conformance.BatchCompleted', version: '1.0.0' },
+        eventType: { elementId: 'conformance.BatchCompleted', version: 1 },
         occurredAt: new Date().toISOString(),
         source,
         declarationId: 'demo-batch-completed',
@@ -30,7 +31,7 @@ describe.skipIf(!liveUrl)('Industrial Events live server', () => {
       }
       expect((await client.publishEvent(input)).duplicate).toBe(false)
       expect((await client.publishEvent(input)).duplicate).toBe(true)
-      expect((await client.getEvent(eventId)).eventType.version).toBe('1.0.0')
+      expect((await client.getEvent(eventId)).eventType.version).toBe(1)
       const page = await client.queryEvents({ filter: { correlationIds: [runId] }, timeBasis: 'recordedAt' })
       expect(page.events.map(event => event.eventId)).toEqual([eventId])
 

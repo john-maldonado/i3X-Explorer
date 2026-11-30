@@ -1008,13 +1008,13 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
     const eventTypeMatches = (type: IndustrialEventType) => !filterText || [
       type.displayName,
       type.elementId,
-      type.version,
+      String(type.version),
       type.namespaceUri,
     ].some(value => value.toLowerCase().includes(filterText))
     const occurrenceMatches = (event: IndustrialEvent) => !filterText || [
       event.eventId,
       event.eventType.elementId,
-      event.eventType.version,
+      String(event.eventType.version),
       event.source,
       event.declarationId ?? '',
       event.correlationId ?? '',

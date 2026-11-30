@@ -52,12 +52,12 @@ describe('Industrial Events workspace', () => {
         namespaceUri: 'urn:i3x:conformance',
         sourceTypeId: 'BatchCompleted',
         displayName: 'Batch Completed',
-        version: '1.0.0',
+        version: 1,
         schema: { type: 'object' },
       }])
       if (key === 'GET /eventdeclarations') return response([{
         elementId: 'demo-batch-completed', displayName: 'Demo Batch Completed',
-        eventTypeId: 'conformance.BatchCompleted', supportedVersions: ['1.0.0'], status: 'active',
+        eventTypeId: 'conformance.BatchCompleted', supportedVersions: [1], status: 'active',
       }])
       if (key === 'POST /eventsubscriptions/list') return response([])
       throw new Error(`Unexpected request ${key}`)
@@ -80,7 +80,7 @@ describe('Industrial Events workspace', () => {
       elementId: 'pump-alarm',
       displayName: 'Pump alarm',
       eventTypeId: 'demo.Alarm',
-      supportedVersions: ['1.0.0'],
+      supportedVersions: [1],
       status: 'active' as const,
       instanceElementId: 'pump-1',
     }

@@ -34,7 +34,7 @@ function bodyOf(call: unknown[]): Record<string, unknown> {
 
 const event = {
   eventId: 'batch-42',
-  eventType: { elementId: 'conformance.BatchCompleted', version: '1.0.0' },
+  eventType: { elementId: 'conformance.BatchCompleted', version: 1 },
   occurredAt: '2026-11-29T12:00:00Z',
   recordedAt: '2026-11-29T12:00:01Z',
   source: 'line-1',
@@ -84,19 +84,38 @@ describe('I3XClient Industrial Events v0.4', () => {
 
   it('discovers event types and declarations with exact query names', async () => {
     const fetchStub = stubFetch({
-      'GET /eventtypes': success([{ elementId: 'Batch', namespaceUri: 'urn:test', sourceTypeId: 'Batch', displayName: 'Batch', version: '1.0.0', schema: {} }]),
-      'GET /eventdeclarations': success([{ elementId: 'decl', displayName: 'Decl', eventTypeId: 'Batch', supportedVersions: ['1.0.0'], status: 'active' }]),
+      'GET /eventtypes': success([{ elementId: 'Batch', namespaceUri: 'urn:test', sourceTypeId: 'Batch', displayName: 'Batch', version: 1, schema: {} }]),
+      'GET /eventdeclarations': success([{ elementId: 'decl', displayName: 'Decl', eventTypeId: 'Batch', supportedVersions: [1], status: 'active' }]),
     })
     const client = new I3XClient('http://server')
-    await client.getEventTypes({ namespaceUri: 'urn:test', elementId: 'Batch', version: '1.0.0' })
+    await client.getEventTypes({ namespaceUri: 'urn:test', elementId: 'Batch', version: 1 })
     await client.getEventDeclarations({ relatedElementId: 'press-1', declarationId: 'decl', status: 'active' })
     expect(Object.fromEntries(new URL(String(fetchStub.mock.calls[0][0])).searchParams)).toEqual({
-      namespaceUri: 'urn:test', elementId: 'Batch', version: '1.0.0',
+      namespaceUri: 'urn:test', elementId: 'Batch', version: '1',
     })
     expect(Object.fromEntries(new URL(String(fetchStub.mock.calls[1][0])).searchParams)).toEqual({
       relatedElementId: 'press-1', declarationId: 'decl', status: 'active',
     })
   })
+
+  it.each(['1', '1.0.0', true, false, 0, -1, 1.5, 2147483648])(
+    'rejects invalid schema revision %s in requests and responses', async invalid => {
+      const client = new I3XClient('http://server')
+      const fetchStub = stubFetch({
+        'GET /eventtypes': success([{ elementId: 'Batch', version: 1, baseType: { elementId: 'Base', version: invalid } }]),
+        'GET /eventdeclarations': success([{ elementId: 'decl', supportedVersions: [invalid] }]),
+        'GET /events/evt': success({ ...event, eventType: { elementId: 'Batch', version: invalid } }),
+      })
+      const version = invalid as number
+      await expect(client.getEventTypes({ version })).rejects.toThrow('revision')
+      await expect(client.publishEvent({ ...event, eventType: { elementId: 'Batch', version } })).rejects.toThrow('revision')
+      await expect(client.queryEvents({ filter: { typeVersions: [{ elementId: 'Batch', version }] } })).rejects.toThrow('revision')
+      expect(fetchStub).not.toHaveBeenCalled()
+      await expect(client.getEventTypes()).rejects.toThrow('revision')
+      await expect(client.getEventDeclarations()).rejects.toThrow('revision')
+      await expect(client.getEvent('evt')).rejects.toThrow('revision')
+    },
+  )
 
   it('publishes an exact schema version and restricts payloads to objects', async () => {
     const fetchStub = stubFetch({

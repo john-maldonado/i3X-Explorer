@@ -29,7 +29,7 @@ function OpenWorkspaceButton({
   )
 }
 
-function Definition({ label, value }: { label: string; value: string }) {
+function Definition({ label, value }: { label: string; value: string | number }) {
   return (
     <div>
       <dt className="text-[11px] uppercase tracking-wide text-i3x-text-muted">{label}</dt>
