@@ -1,3 +1,5 @@
+import type { EventCapabilities } from './events'
+
 // RFC 4.1.1 - Namespace
 export interface Namespace {
   uri: string
@@ -73,6 +75,7 @@ export interface ServerCapabilities {
   query?: { history?: boolean }
   update?: { current?: boolean; history?: boolean }
   subscribe?: { stream?: boolean }
+  events?: EventCapabilities
 }
 
 // RFC 4.2.1.1 - Last Known Value

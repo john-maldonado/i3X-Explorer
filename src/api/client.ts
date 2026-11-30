@@ -39,6 +39,20 @@ import {
 import { processObjectResponse } from './objectCatalog'
 import { describeGetNamespaces, describeGetObjectTypes, describeGetObjects, describeGetRelationshipTypes } from './requestShape'
 import type { RequestDescriptor } from './requestShape'
+import type {
+  EventAcknowledgment,
+  EventBatch,
+  EventDeclaration,
+  EventPage,
+  EventQuery,
+  EventRegistration,
+  EventRegistrationSpec,
+  EventSubscription,
+  IndustrialEvent,
+  IndustrialEventType,
+  PublishEventInput,
+  PublishReceipt,
+} from './events'
 
 import type { Credentials } from '../stores/connection'
 import { traceSpan } from '../diagnostics/perfTrace'
@@ -252,6 +266,8 @@ export class I3XClient {
   private clientIds = new Map<string, string>()
   // Capabilities matrix from GET /info; captured at connect
   private capabilities: ServerCapabilities | null = null
+  // Event subscriptions share one stable identity so /list can discover all of them.
+  private readonly eventClientId = crypto.randomUUID()
   private inFlightReads = new Map<string, Promise<unknown>>()
 
   constructor(baseUrl: string, credentials?: ClientCredentials | null, auth?: AuthProvider) {
@@ -417,7 +433,15 @@ export class I3XClient {
       } catch {
         errorMessage = errorText
       }
-      throw new HttpStatusError(status, errorMessage)
+      let errorCode: string | undefined
+      try {
+        const parsed = JSON.parse(errorText) as Record<string, unknown>
+        const detail = parsed.responseDetail as Record<string, unknown> | undefined
+        if (typeof detail?.code === 'string') errorCode = detail.code
+      } catch {
+        // The message extraction above already handles non-JSON bodies.
+      }
+      throw new HttpStatusError(status, errorMessage, errorCode)
     }
 
     // 204 No Content and empty 200 bodies are legitimate for register/unregister/
@@ -530,6 +554,122 @@ export class I3XClient {
   async getRelationshipTypes(namespaceUri?: string, includeMetadata = true): Promise<RelationshipType[]> {
     const descriptor = describeGetRelationshipTypes(namespaceUri, includeMetadata)
     return this.request<RelationshipType[]>('GET', pathWithQuery(descriptor))
+  }
+
+  // Industrial Events extension v0.4. These methods are additive and only used
+  // when GET /info advertises capabilities.events.
+
+  async getEventTypes(filters: {
+    namespaceUri?: string
+    elementId?: string
+    version?: string
+  } = {}): Promise<IndustrialEventType[]> {
+    const params = new URLSearchParams()
+    if (filters.namespaceUri !== undefined) params.set('namespaceUri', filters.namespaceUri)
+    if (filters.elementId !== undefined) params.set('elementId', filters.elementId)
+    if (filters.version !== undefined) params.set('version', filters.version)
+    const query = params.toString()
+    return this.request<IndustrialEventType[]>('GET', `/eventtypes${query ? `?${query}` : ''}`)
+  }
+
+  async getEventDeclarations(filters: {
+    relatedElementId?: string
+    templateForTypeElementId?: string
+    eventTypeId?: string
+    declarationId?: string
+    status?: 'active' | 'retired'
+  } = {}): Promise<EventDeclaration[]> {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined) params.set(key, value)
+    }
+    const query = params.toString()
+    return this.request<EventDeclaration[]>('GET', `/eventdeclarations${query ? `?${query}` : ''}`)
+  }
+
+  async publishEvent(event: PublishEventInput): Promise<PublishReceipt> {
+    if (!event.payload || typeof event.payload !== 'object' || Array.isArray(event.payload)) {
+      throw new TypeError('Event payload must be a JSON object')
+    }
+    return this.request<PublishReceipt>('POST', '/events', event)
+  }
+
+  async getEvent(eventId: string): Promise<IndustrialEvent> {
+    return this.request<IndustrialEvent>('GET', `/events/${encodeURIComponent(eventId)}`)
+  }
+
+  async queryEvents(query: EventQuery = {}): Promise<EventPage> {
+    return this.request<EventPage>('POST', '/events/query', query)
+  }
+
+  async createEventSubscription(
+    registrations?: EventRegistrationSpec[],
+    displayName?: string,
+  ): Promise<EventSubscription> {
+    return this.request<EventSubscription>('POST', '/eventsubscriptions', {
+      clientId: this.eventClientId,
+      ...(displayName !== undefined ? { displayName } : {}),
+      ...(registrations !== undefined ? { registrations } : {}),
+    })
+  }
+
+  async listEventSubscriptions(): Promise<EventSubscription[]> {
+    return this.request<EventSubscription[]>('POST', '/eventsubscriptions/list', {
+      clientId: this.eventClientId,
+    })
+  }
+
+  async registerEvents(subscriptionId: string, registration: EventRegistrationSpec): Promise<EventRegistration> {
+    return this.request<EventRegistration>('POST', '/eventsubscriptions/register', {
+      clientId: this.eventClientId,
+      subscriptionId,
+      registration,
+    })
+  }
+
+  async unregisterEvents(subscriptionId: string, registrationId: string): Promise<void> {
+    await this.request<unknown>('POST', '/eventsubscriptions/unregister', {
+      clientId: this.eventClientId,
+      subscriptionId,
+      registrationId,
+    })
+  }
+
+  async deleteEventSubscription(subscriptionId: string): Promise<void> {
+    await this.request<unknown>('POST', '/eventsubscriptions/delete', {
+      clientId: this.eventClientId,
+      subscriptionId,
+    })
+  }
+
+  async syncEvents(
+    subscriptionId: string,
+    acknowledgments?: EventAcknowledgment[],
+    limit?: number,
+  ): Promise<EventBatch> {
+    return this.request<EventBatch>('POST', '/eventsubscriptions/sync', {
+      clientId: this.eventClientId,
+      subscriptionId,
+      ...(acknowledgments !== undefined ? { acknowledgments } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    })
+  }
+
+  async acknowledgeEvents(subscriptionId: string, acknowledgments: EventAcknowledgment[]): Promise<void> {
+    if (acknowledgments.length === 0) throw new TypeError('At least one event acknowledgment is required')
+    await this.request<unknown>('POST', '/eventsubscriptions/acknowledge', {
+      clientId: this.eventClientId,
+      subscriptionId,
+      acknowledgments,
+    })
+  }
+
+  getEventStreamConfig(subscriptionId: string): StreamConfig {
+    return {
+      url: `${this.baseUrl}/eventsubscriptions/stream`,
+      method: 'POST',
+      postBody: { clientId: this.eventClientId, subscriptionId },
+    }
   }
 
   async getObjects(typeId?: string, includeMetadata = false, root?: boolean): Promise<ObjectInstance[]> {

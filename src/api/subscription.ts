@@ -7,10 +7,12 @@ export type ErrorCallback = (error: Error) => void
 
 export class HttpStatusError extends Error {
   readonly status: number
-  constructor(status: number, statusText: string) {
+  readonly code?: string
+  constructor(status: number, statusText: string, code?: string) {
     super(`HTTP ${status}: ${statusText}`)
     this.name = 'HttpStatusError'
     this.status = status
+    this.code = code
   }
 }
 
