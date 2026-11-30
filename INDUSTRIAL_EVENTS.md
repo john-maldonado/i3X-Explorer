@@ -23,7 +23,7 @@ subscription behavior.
 - [x] Run the opt-in PostgreSQL live integration test.
 - [x] Exercise the complete workspace visually against the demo server.
 - [x] Run all CI gates after live validation.
-- [ ] Push the implementation branch.
+- [x] Push the implementation branch.
 
 ## UI and reliability behavior
 
