@@ -384,6 +384,7 @@ export function buildTreeMenu(
     case 'namespace': return namespaceEntries(row)
     case 'folder': return folderEntries(row)
     case 'relationshipGroup': return relationshipGroupEntries(row)
+    case 'eventDeclarationGroup': return null
     case 'eventType':
     case 'eventDeclaration':
     case 'eventOccurrence':

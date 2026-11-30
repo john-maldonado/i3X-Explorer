@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getClient } from '../../api/client'
 import type { EventPage, EventPredicateOperator, EventQuery } from '../../api/events'
 import { Card } from '../main/primitives'
@@ -6,10 +6,18 @@ import { EventOccurrence, LabeledInput, Notice, buttonClass, inputClass, parseJs
 
 const OPERATORS: EventPredicateOperator[] = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'exists']
 
-export function EventHistory({ payloadFilterSupported }: { payloadFilterSupported: boolean }) {
+export function EventHistory({
+  payloadFilterSupported,
+  initialDeclarationId = '',
+  autoQuery = false,
+}: {
+  payloadFilterSupported: boolean
+  initialDeclarationId?: string
+  autoQuery?: boolean
+}) {
   const [eventTypeId, setEventTypeId] = useState('')
   const [source, setSource] = useState('')
-  const [declarationId, setDeclarationId] = useState('')
+  const [declarationId, setDeclarationId] = useState(initialDeclarationId)
   const [correlationId, setCorrelationId] = useState('')
   const [causationId, setCausationId] = useState('')
   const [relatedElementId, setRelatedElementId] = useState('')
@@ -48,7 +56,7 @@ export function EventHistory({ payloadFilterSupported }: { payloadFilterSupporte
     }
   }
 
-  const run = async (query: EventQuery, append = false) => {
+  const run = useCallback(async (query: EventQuery, append = false) => {
     const client = getClient()
     if (!client) return
     setLoading(true)
@@ -62,7 +70,18 @@ export function EventHistory({ payloadFilterSupported }: { payloadFilterSupporte
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  const autoQueryStarted = useRef(false)
+  useEffect(() => {
+    if (!autoQuery || !initialDeclarationId || autoQueryStarted.current) return
+    autoQueryStarted.current = true
+    void run({
+      filter: { declarationIds: [initialDeclarationId] },
+      timeBasis: 'occurredAt',
+      limit: 100,
+    })
+  }, [autoQuery, initialDeclarationId, run])
 
   return (
     <div className="space-y-4">

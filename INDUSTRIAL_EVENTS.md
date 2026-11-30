@@ -20,6 +20,9 @@ subscription behavior.
 - [x] Keep at-least-once duplicates visible until explicit acknowledgment.
 - [x] Add a capability-gated Events workspace for catalog, history, subscriptions, and publication.
 - [x] Add Event Types, Declarations, and immutable Occurrences to the native sidebar tree.
+- [x] Mount declarations beside associated hierarchy objects using object-centric discovery.
+- [x] Mount declaration templates beneath their exact object types.
+- [x] Open filtered history and subscription creation directly from a mounted declaration.
 - [x] Preserve omitted versus explicit empty selectors at the API boundary.
 - [x] Run the opt-in PostgreSQL live integration test.
 - [x] Exercise the complete workspace visually against the demo server.
@@ -38,6 +41,16 @@ catalog definitions and first historical snapshot are fetched independently, so
 a history failure does not hide usable event types or declarations. Selecting a
 type, declaration, or occurrence creates a normal Back/Forward navigation stop
 and opens its detail pane; the full Events workspace remains one click away.
+
+When declaration discovery is advertised, expanding a hierarchy object requests
+`GET /eventdeclarations?relatedElementId=<object-id>` and displays the returned
+mounts in an **Event Declarations** group. Object types similarly request their
+exact templates with `templateForTypeElementId`. The Explorer never derives mounts
+by downloading and scanning the global declaration catalog. A multiply mounted
+declaration keeps one canonical selection identity at every tree location.
+Occurrences are not inserted into the ordinary hierarchy. From any mounted
+declaration, the operator can inspect the canonical declaration, query its history,
+or start a subscription registration already filtered to its declaration ID.
 
 Historical queries expose occurrence and recorded time bases, half-open bounds,
 structured selectors and payload predicates, pagination, the snapshot boundary,

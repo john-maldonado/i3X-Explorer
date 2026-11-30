@@ -7,7 +7,15 @@ import { Card } from '../main/primitives'
 import { EventOccurrence, LabeledInput, Notice, buttonClass, inputClass, quietButtonClass, toIso } from './eventUi'
 import { useEventTransport } from './EventTransport'
 
-export function EventSubscriptions({ capabilities, eventTypes }: { capabilities: EventCapabilities; eventTypes: IndustrialEventType[] }) {
+export function EventSubscriptions({
+  capabilities,
+  eventTypes,
+  initialDeclarationId = '',
+}: {
+  capabilities: EventCapabilities
+  eventTypes: IndustrialEventType[]
+  initialDeclarationId?: string
+}) {
   const { subscriptions, streaming, deliveries, checkpoints, retentionGaps, errors } = useEventsStore(useShallow(state => ({
     subscriptions: state.subscriptions,
     streaming: state.streaming,
@@ -21,6 +29,7 @@ export function EventSubscriptions({ capabilities, eventTypes }: { capabilities:
   const [targetSubscriptionId, setTargetSubscriptionId] = useState('')
   const [registrationId, setRegistrationId] = useState('events')
   const [eventTypeId, setEventTypeId] = useState('')
+  const [declarationId, setDeclarationId] = useState(initialDeclarationId)
   const [source, setSource] = useState('')
   const [mode, setMode] = useState<'live' | 'replay' | 'resume'>('live')
   const [recordedFrom, setRecordedFrom] = useState('')
@@ -38,6 +47,7 @@ export function EventSubscriptions({ capabilities, eventTypes }: { capabilities:
     }
     const filter: EventFilter = {}
     if (eventTypeId) filter.eventTypeIds = [eventTypeId]
+    if (declarationId.trim()) filter.declarationIds = [declarationId.trim()]
     if (source.trim()) filter.sources = [source.trim()]
     let start: EventRegistrationSpec['start']
     if (mode === 'live') start = { mode: 'live' }
@@ -107,6 +117,7 @@ export function EventSubscriptions({ capabilities, eventTypes }: { capabilities:
               {[...new Map(eventTypes.map(type => [type.elementId, type.displayName])).entries()].map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}
             </select>
           </LabeledInput>
+          <LabeledInput label="Declaration ID filter"><input className={inputClass} value={declarationId} onChange={e => setDeclarationId(e.target.value)} placeholder="All declarations" /></LabeledInput>
           <LabeledInput label="Source filter"><input className={inputClass} value={source} onChange={e => setSource(e.target.value)} placeholder="All sources" /></LabeledInput>
           <LabeledInput label="Starting mode">
             <select className={inputClass} value={mode} onChange={e => setMode(e.target.value as typeof mode)}>

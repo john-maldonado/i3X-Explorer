@@ -30,6 +30,7 @@ import {
   EVENT_TYPES_FOLDER_ID,
   EVENT_DECLARATIONS_FOLDER_ID,
   EVENT_OCCURRENCES_FOLDER_ID,
+  rowSelectionId,
 } from './treeData'
 import type { NodeRow, MoreRow } from './treeData'
 
@@ -90,6 +91,9 @@ export function TreeRowIcon({ row }: { row: NodeRow }) {
     case 'relationshipGroup':
       return <LinkIcon size={ICON_SIZE} className="text-i3x-relationship" />
 
+    case 'eventDeclarationGroup':
+      return <TargetIcon size={ICON_SIZE} className="text-i3x-warning" />
+
     case 'eventType':
       return <FileTextIcon size={ICON_SIZE} className="text-i3x-success" />
 
@@ -145,7 +149,7 @@ export const TreeNode = memo(function TreeNode({
 }) {
   const { nodeType, data, depth, hasChildren, isExpanded, count, label } = row
   // Narrow selector: a row re-renders for its own selection change only.
-  const isSelected = useExplorerStore(s => s.selectedItem?.id === row.id)
+  const isSelected = useExplorerStore(s => s.selectedItem?.id === rowSelectionId(row))
   const [copied, setCopied] = useState(false)
 
   // What the hover action copies: element ID everywhere, URI for namespaces.
@@ -196,9 +200,10 @@ export const TreeNode = memo(function TreeNode({
       <span
         className={`tree-label flex-1 min-w-0 truncate text-sm ${
           nodeType === 'relationshipGroup' ? 'text-i3x-relationship font-medium'
+          : nodeType === 'eventDeclarationGroup' ? 'text-i3x-warning font-medium'
           : row.isComponent ? 'tree-component' : ''
         }`}
-        title={nodeType === 'relationshipGroup' ? `Relationship: ${label}` : row.isComponent ? `Component: ${label}` : label}
+        title={nodeType === 'relationshipGroup' ? `Relationship: ${label}` : nodeType === 'eventDeclarationGroup' ? label : row.isComponent ? `Component: ${label}` : label}
       >
         {label}
       </span>
@@ -228,6 +233,8 @@ export const TreeNode = memo(function TreeNode({
                 ? 'bg-i3x-primary/15 text-i3x-primary'
                 : nodeType === 'relationshipGroup'
                 ? 'bg-i3x-relationship/15 text-i3x-relationship'
+                : nodeType === 'eventDeclarationGroup'
+                ? 'bg-i3x-warning/15 text-i3x-warning'
                 : row.isComponent
                 ? 'tree-component-count'
                 : 'bg-i3x-text/[0.07] text-i3x-text-muted'

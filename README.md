@@ -35,6 +35,12 @@ When a server advertises the optional Industrial Events v0.4 capability through
 `GET /info`, the sidebar adds an **Events** tree beside the existing i3X model.
 Its **Event Types**, **Declarations**, and **Occurrences** branches open native
 detail panes, including exact-version schemas and immutable occurrence payloads.
+Associated declarations also appear beside their objects in the **Hierarchy**
+tree, while declaration templates appear beneath their exact object types. These
+mounts use the server's object-centric discovery selectors and retain the same
+canonical declaration identity at every location. A mounted declaration can open
+its filtered history or subscription workflow directly; occurrences are never
+added to the ordinary hierarchy automatically.
 The toolbar also exposes an **Events** workspace for publication, structured
 historical queries with snapshot pagination and coverage reporting, and durable
 subscriptions with independent registrations. Live SSE, replay, resume,

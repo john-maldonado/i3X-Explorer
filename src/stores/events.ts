@@ -14,6 +14,14 @@ export function eventRegistrationKey(subscriptionId: string, registrationId: str
   return `${subscriptionId}\u0000${registrationId}`
 }
 
+export type EventWorkspaceTab = 'catalog' | 'history' | 'subscriptions' | 'publish'
+
+export interface EventWorkspaceIntent {
+  tab: EventWorkspaceTab
+  declarationId?: string
+  requestId: number
+}
+
 interface EventState {
   eventTypes: IndustrialEventType[]
   declarations: EventDeclaration[]
@@ -24,6 +32,11 @@ interface EventState {
   occurrencesLoaded: boolean
   browserLoading: boolean
   browserError: string | null
+  declarationsByObject: Map<string, EventDeclaration[]>
+  declarationErrorsByObject: Map<string, string>
+  declarationTemplatesByType: Map<string, EventDeclaration[]>
+  declarationTemplateErrorsByType: Map<string, string>
+  workspaceIntent: EventWorkspaceIntent | null
   subscriptions: EventSubscription[]
   streaming: Set<string>
   deliveries: Map<string, EventDelivery[]>
@@ -35,6 +48,12 @@ interface EventState {
   setEventOccurrences: (page: EventPage) => void
   setBrowserLoading: (loading: boolean) => void
   setBrowserError: (error: string | null) => void
+  setObjectDeclarations: (objectElementId: string, declarations: EventDeclaration[]) => void
+  setObjectDeclarationError: (objectElementId: string, error: string | null) => void
+  setTypeDeclarationTemplates: (typeElementId: string, declarations: EventDeclaration[]) => void
+  setTypeDeclarationTemplateError: (typeElementId: string, error: string | null) => void
+  requestWorkspace: (tab: EventWorkspaceTab, declarationId?: string) => void
+  clearWorkspaceIntent: () => void
   setSubscriptions: (subscriptions: EventSubscription[]) => void
   setStreaming: (subscriptionId: string, streaming: boolean) => void
   addDelivery: (subscriptionId: string, delivery: EventDelivery) => void
@@ -57,6 +76,11 @@ const EMPTY = {
   occurrencesLoaded: false,
   browserLoading: false,
   browserError: null as string | null,
+  declarationsByObject: new Map<string, EventDeclaration[]>(),
+  declarationErrorsByObject: new Map<string, string>(),
+  declarationTemplatesByType: new Map<string, EventDeclaration[]>(),
+  declarationTemplateErrorsByType: new Map<string, string>(),
+  workspaceIntent: null as EventWorkspaceIntent | null,
   subscriptions: [] as EventSubscription[],
   streaming: new Set<string>(),
   deliveries: new Map<string, EventDelivery[]>(),
@@ -79,6 +103,45 @@ export const useEventsStore = create<EventState>((set, get) => ({
 
   setBrowserLoading: browserLoading => set({ browserLoading }),
   setBrowserError: browserError => set({ browserError }),
+
+  setObjectDeclarations: (objectElementId, declarations) => {
+    const declarationsByObject = new Map(get().declarationsByObject)
+    const declarationErrorsByObject = new Map(get().declarationErrorsByObject)
+    declarationsByObject.set(objectElementId, declarations)
+    declarationErrorsByObject.delete(objectElementId)
+    set({ declarationsByObject, declarationErrorsByObject })
+  },
+
+  setObjectDeclarationError: (objectElementId, error) => {
+    const declarationErrorsByObject = new Map(get().declarationErrorsByObject)
+    if (error === null) declarationErrorsByObject.delete(objectElementId)
+    else declarationErrorsByObject.set(objectElementId, error)
+    set({ declarationErrorsByObject })
+  },
+
+  setTypeDeclarationTemplates: (typeElementId, declarations) => {
+    const declarationTemplatesByType = new Map(get().declarationTemplatesByType)
+    const declarationTemplateErrorsByType = new Map(get().declarationTemplateErrorsByType)
+    declarationTemplatesByType.set(typeElementId, declarations)
+    declarationTemplateErrorsByType.delete(typeElementId)
+    set({ declarationTemplatesByType, declarationTemplateErrorsByType })
+  },
+
+  setTypeDeclarationTemplateError: (typeElementId, error) => {
+    const declarationTemplateErrorsByType = new Map(get().declarationTemplateErrorsByType)
+    if (error === null) declarationTemplateErrorsByType.delete(typeElementId)
+    else declarationTemplateErrorsByType.set(typeElementId, error)
+    set({ declarationTemplateErrorsByType })
+  },
+
+  requestWorkspace: (tab, declarationId) => set(state => ({
+    workspaceIntent: {
+      tab,
+      ...(declarationId ? { declarationId } : {}),
+      requestId: (state.workspaceIntent?.requestId ?? 0) + 1,
+    },
+  })),
+  clearWorkspaceIntent: () => set({ workspaceIntent: null }),
 
   setSubscriptions: subscriptions => set({ subscriptions }),
 
@@ -188,6 +251,11 @@ export const useEventsStore = create<EventState>((set, get) => ({
     occurrencesLoaded: false,
     browserLoading: false,
     browserError: null,
+    declarationsByObject: new Map(),
+    declarationErrorsByObject: new Map(),
+    declarationTemplatesByType: new Map(),
+    declarationTemplateErrorsByType: new Map(),
+    workspaceIntent: null,
     subscriptions: [],
     streaming: new Set(),
     deliveries: new Map(),

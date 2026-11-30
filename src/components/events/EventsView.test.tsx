@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createClient, destroyClient } from '../../api/client'
 import { useConnectionStore } from '../../stores/connection'
 import { useEventsStore } from '../../stores/events'
 import { useExplorerStore } from '../../stores/explorer'
 import { EventTransportProvider } from './EventTransport'
 import { EventsView } from './EventsView'
+import { EventDeclarationTreeDetail } from './EventTreeDetails'
+import { EventHistory } from './EventHistory'
 
 function response(result: unknown): Response {
   const body = { success: true, result }
@@ -71,5 +73,48 @@ describe('Industrial Events workspace', () => {
     expect(await screen.findByText('Demo Batch Completed')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy()
     expect(screen.getByText('v0.4.0')).toBeTruthy()
+  })
+
+  it('opens declaration-scoped history and subscription workflows from a mounted detail', () => {
+    const declaration = {
+      elementId: 'pump-alarm',
+      displayName: 'Pump alarm',
+      eventTypeId: 'demo.Alarm',
+      supportedVersions: ['1.0.0'],
+      status: 'active' as const,
+      instanceElementId: 'pump-1',
+    }
+    const { rerender } = render(<EventDeclarationTreeDetail declaration={declaration} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Query history' }))
+    expect(useExplorerStore.getState().activePage).toBe('events')
+    expect(useEventsStore.getState().workspaceIntent).toMatchObject({
+      tab: 'history',
+      declarationId: 'pump-alarm',
+    })
+
+    useExplorerStore.getState().closePage()
+    rerender(<EventDeclarationTreeDetail declaration={declaration} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }))
+    expect(useEventsStore.getState().workspaceIntent).toMatchObject({
+      tab: 'subscriptions',
+      declarationId: 'pump-alarm',
+    })
+  })
+
+  it('runs a declaration-scoped history query when opened from a mount', async () => {
+    const client = createClient('http://server')
+    const query = vi.spyOn(client, 'queryEvents').mockResolvedValue({
+      events: [], snapshotCursor: 'snapshot', historyCoverage: 'availableOnly',
+    })
+
+    render(<EventHistory payloadFilterSupported={false} initialDeclarationId="pump-alarm" autoQuery />)
+
+    await waitFor(() => expect(query).toHaveBeenCalledWith({
+      filter: { declarationIds: ['pump-alarm'] },
+      timeBasis: 'occurredAt',
+      limit: 100,
+    }))
+    expect(screen.getByDisplayValue('pump-alarm')).toBeTruthy()
   })
 })

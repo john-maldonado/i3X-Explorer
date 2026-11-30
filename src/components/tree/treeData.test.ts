@@ -334,6 +334,80 @@ describe('buildTreeRows: Industrial Events browser', () => {
     expect(useExplorerStore.getState().selectedItem).toMatchObject({ type: 'eventOccurrence', data: occurrence })
     expect(useExplorerStore.getState().activePage).toBeNull()
   })
+
+  it('mounts one canonical declaration beneath its associated hierarchy object', () => {
+    const pump = obj('pump-1')
+    const mountedDeclaration = {
+      ...declaration,
+      elementId: 'pump-alarm',
+      displayName: 'Pump alarm',
+      instanceElementId: 'pump-1',
+    }
+    const groupId = 'eventdeclgroup:pump-1'
+    const rows = buildTreeRows(input({
+      hierarchicalRoots: [pump],
+      objectIndex: new Map([['pump-1', pump]]),
+      eventsAvailable: true,
+      eventDeclarationsAvailable: true,
+      eventDeclarations: [mountedDeclaration],
+      declarationsByObject: new Map([['pump-1', [mountedDeclaration]]]),
+      expandedNodes: new Set([HIERARCHICAL_FOLDER_ID, 'hier:pump-1', groupId]),
+    }))
+
+    const pumpIndex = nodeIndexOf(rows, 'hier:pump-1')
+    const groupIndex = nodeIndexOf(rows, groupId)
+    const mounted = rows.find(row => row.kind === 'node' && row.id.startsWith('eventdecl-mounted:')) as NodeRow
+    expect(rows[groupIndex]).toMatchObject({
+      nodeType: 'eventDeclarationGroup',
+      label: 'Event Declarations',
+      count: 1,
+      parentIndex: pumpIndex,
+    })
+    expect(mounted).toMatchObject({
+      nodeType: 'eventDeclaration',
+      label: 'Pump alarm',
+      selectionId: 'eventdecl:pump-alarm',
+      parentIndex: groupIndex,
+    })
+    expect(rows.some(row => row.kind === 'node' && row.nodeType === 'eventOccurrence' && row.parentIndex === pumpIndex)).toBe(false)
+
+    activateRow(mounted)
+    expect(useExplorerStore.getState().selectedItem).toMatchObject({
+      id: 'eventdecl:pump-alarm',
+      type: 'eventDeclaration',
+      data: mountedDeclaration,
+    })
+  })
+
+  it('shows declaration templates with their exact object type definition', () => {
+    const template = {
+      ...declaration,
+      elementId: 'pump-alarm-template',
+      displayName: 'Pump alarm template',
+      templateForTypeElementId: 'PumpType',
+    }
+    const groupId = 'eventdecltemplategroup:PumpType'
+    const rows = buildTreeRows(input({
+      namespaces: [{ uri: 'urn:ns', displayName: 'Demo' }],
+      objectTypes: [{ elementId: 'PumpType', displayName: 'Pump', namespaceUri: 'urn:ns', schema: {} }],
+      eventsAvailable: true,
+      eventDeclarationsAvailable: true,
+      declarationTemplatesByType: new Map([['PumpType', [template]]]),
+      expandedNodes: new Set([NAMESPACES_FOLDER_ID, 'ns:urn:ns', 'type:PumpType', groupId]),
+    }))
+
+    const typeIndex = nodeIndexOf(rows, 'type:PumpType')
+    const groupIndex = nodeIndexOf(rows, groupId)
+    expect(rows[groupIndex]).toMatchObject({
+      nodeType: 'eventDeclarationGroup',
+      label: 'Event Declaration Templates',
+      parentIndex: typeIndex,
+    })
+    expect(rows.find(row => row.kind === 'node' && row.id.startsWith('eventdecl-template:'))).toMatchObject({
+      selectionId: 'eventdecl:pump-alarm-template',
+      parentIndex: groupIndex,
+    })
+  })
 })
 
 describe('buildTreeRows: hierarchy walk guards', () => {

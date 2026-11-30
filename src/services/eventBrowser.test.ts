@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createClient, destroyClient } from '../api/client'
 import { useEventsStore } from '../stores/events'
-import { refreshEventBrowser } from './eventBrowser'
+import { refreshEventBrowser, refreshObjectDeclarations, refreshTypeDeclarationTemplates } from './eventBrowser'
 
 afterEach(() => {
   destroyClient()
@@ -61,5 +61,37 @@ describe('event sidebar browser loading', () => {
     expect(state.occurrencesLoaded).toBe(false)
     expect(state.browserError).toContain('history offline')
     expect(state.browserLoading).toBe(false)
+  })
+
+  it('discovers hierarchy mounts with an object-centric server request', async () => {
+    const client = createClient('http://server')
+    vi.spyOn(client, 'getCapabilities').mockReturnValue({
+      events: { version: '0.4.0', declarations: true, publish: false, payloadFilter: false, replay: false, resume: false, stream: false },
+    })
+    const getDeclarations = vi.spyOn(client, 'getEventDeclarations').mockResolvedValue([{
+      elementId: 'pump-alarm', displayName: 'Pump alarm', eventTypeId: 'demo.Alarm',
+      supportedVersions: ['1.0.0'], status: 'active', instanceElementId: 'pump-1',
+    }])
+
+    await refreshObjectDeclarations(client, ['pump-1'])
+
+    expect(getDeclarations).toHaveBeenCalledWith({ relatedElementId: 'pump-1' })
+    expect(useEventsStore.getState().declarationsByObject.get('pump-1')?.[0].elementId).toBe('pump-alarm')
+  })
+
+  it('discovers templates from the exact object type selector', async () => {
+    const client = createClient('http://server')
+    vi.spyOn(client, 'getCapabilities').mockReturnValue({
+      events: { version: '0.4.0', declarations: true, publish: false, payloadFilter: false, replay: false, resume: false, stream: false },
+    })
+    const getDeclarations = vi.spyOn(client, 'getEventDeclarations').mockResolvedValue([{
+      elementId: 'pump-alarm-template', displayName: 'Pump alarm template', eventTypeId: 'demo.Alarm',
+      supportedVersions: ['1.0.0'], status: 'active', templateForTypeElementId: 'PumpType',
+    }])
+
+    await refreshTypeDeclarationTemplates(client, ['PumpType'])
+
+    expect(getDeclarations).toHaveBeenCalledWith({ templateForTypeElementId: 'PumpType' })
+    expect(useEventsStore.getState().declarationTemplatesByType.get('PumpType')?.[0].elementId).toBe('pump-alarm-template')
   })
 })

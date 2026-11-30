@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getClient } from '../../api/client'
 import type { EventCapabilities, EventDeclaration, IndustrialEventType } from '../../api/events'
 import { useExplorerStore } from '../../stores/explorer'
+import { type EventWorkspaceTab, useEventsStore } from '../../stores/events'
 import { Spinner } from '../common/Spinner'
 import { SegmentedControl } from '../main/primitives'
 import { EventCatalog } from './EventCatalog'
@@ -11,14 +12,13 @@ import { EventSubscriptions } from './EventSubscriptions'
 import { Notice, quietButtonClass } from './eventUi'
 import { useEventTransport } from './EventTransport'
 
-type EventTab = 'catalog' | 'history' | 'subscriptions' | 'publish'
-
 export function EventsView() {
   const closePage = useExplorerStore(state => state.closePage)
   const transport = useEventTransport()
   const client = getClient()
   const capabilities = client?.getCapabilities()?.events as EventCapabilities | undefined
-  const [tab, setTab] = useState<EventTab>('catalog')
+  const [workspaceIntent] = useState(() => useEventsStore.getState().workspaceIntent)
+  const [tab, setTab] = useState<EventWorkspaceTab>(workspaceIntent?.tab ?? 'catalog')
   const [eventTypes, setEventTypes] = useState<IndustrialEventType[]>([])
   const [declarations, setDeclarations] = useState<EventDeclaration[]>([])
   const [loading, setLoading] = useState(true)
@@ -44,6 +44,7 @@ export function EventsView() {
   }, [capabilities])
 
   useEffect(() => {
+    useEventsStore.getState().clearWorkspaceIntent()
     void refreshCatalog()
     void transport.refresh().catch(caught => setError(caught instanceof Error ? caught.message : String(caught)))
   }, [refreshCatalog, transport])
@@ -89,9 +90,19 @@ export function EventsView() {
             ) : tab === 'catalog' ? (
               <EventCatalog eventTypes={eventTypes} declarations={declarations} declarationsSupported={capabilities.declarations} loading={loading} error={error} onRefresh={() => void refreshCatalog()} />
             ) : tab === 'history' ? (
-              <EventHistory payloadFilterSupported={capabilities.payloadFilter} />
+              <EventHistory
+                key={workspaceIntent?.requestId ?? 'history'}
+                payloadFilterSupported={capabilities.payloadFilter}
+                initialDeclarationId={workspaceIntent?.tab === 'history' ? workspaceIntent.declarationId : undefined}
+                autoQuery={workspaceIntent?.tab === 'history' && !!workspaceIntent.declarationId}
+              />
             ) : tab === 'subscriptions' ? (
-              <EventSubscriptions capabilities={capabilities} eventTypes={eventTypes} />
+              <EventSubscriptions
+                key={workspaceIntent?.requestId ?? 'subscriptions'}
+                capabilities={capabilities}
+                eventTypes={eventTypes}
+                initialDeclarationId={workspaceIntent?.tab === 'subscriptions' ? workspaceIntent.declarationId : undefined}
+              />
             ) : (
               <EventPublish eventTypes={eventTypes} />
             )}

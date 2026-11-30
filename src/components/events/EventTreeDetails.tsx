@@ -1,12 +1,32 @@
 import type { EventDeclaration, IndustrialEvent, IndustrialEventType } from '../../api/events'
 import { useExplorerStore } from '../../stores/explorer'
+import { type EventWorkspaceTab, useEventsStore } from '../../stores/events'
 import { JsonViewer } from '../details/JsonViewer'
 import { Card } from '../main/primitives'
 import { EventOccurrence, Notice, quietButtonClass } from './eventUi'
 
-function OpenWorkspaceButton() {
+function OpenWorkspaceButton({
+  tab = 'catalog',
+  declarationId,
+  children = 'Open Events workspace',
+}: {
+  tab?: EventWorkspaceTab
+  declarationId?: string
+  children?: string
+}) {
   const openPage = useExplorerStore(state => state.openPage)
-  return <button className={quietButtonClass} onClick={() => openPage('events')}>Open Events workspace</button>
+  const requestWorkspace = useEventsStore(state => state.requestWorkspace)
+  return (
+    <button
+      className={quietButtonClass}
+      onClick={() => {
+        requestWorkspace(tab, declarationId)
+        openPage('events')
+      }}
+    >
+      {children}
+    </button>
+  )
 }
 
 function Definition({ label, value }: { label: string; value: string }) {
@@ -42,7 +62,11 @@ export function EventTypeTreeDetail({ eventType }: { eventType: IndustrialEventT
 export function EventDeclarationTreeDetail({ declaration }: { declaration: EventDeclaration }) {
   return (
     <div className="space-y-4">
-      <div className="flex justify-end"><OpenWorkspaceButton /></div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <OpenWorkspaceButton tab="history" declarationId={declaration.elementId}>Query history</OpenWorkspaceButton>
+        <OpenWorkspaceButton tab="subscriptions" declarationId={declaration.elementId}>Subscribe</OpenWorkspaceButton>
+        <OpenWorkspaceButton />
+      </div>
       <Card title="Event declaration">
         <dl className="grid gap-4 sm:grid-cols-2">
           <Definition label="Declaration ID" value={declaration.elementId} />

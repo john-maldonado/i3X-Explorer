@@ -5,9 +5,10 @@ import {
 } from '../../stores/explorer'
 import type { Namespace, ObjectType, ObjectInstance, RelationshipType } from '../../api/types'
 import type { EventDeclaration, IndustrialEvent, IndustrialEventType } from '../../api/events'
+import { useEventsStore } from '../../stores/events'
 import { bucketOf } from '../graph/relationshipColors'
 import { ensureAllObjectsLoaded, loadHierarchicalRoots, refreshAllObjects } from '../../services/catalog'
-import { refreshEventBrowser } from '../../services/eventBrowser'
+import { refreshEventBrowser, refreshObjectDeclarations, refreshTypeDeclarationTemplates } from '../../services/eventBrowser'
 
 // Special folder IDs
 export const NAMESPACES_FOLDER_ID = 'folder:namespaces'
@@ -247,11 +248,14 @@ export interface NodeRow {
     | 'object'
     | 'relationshipType'
     | 'relationshipGroup'
+    | 'eventDeclarationGroup'
     | 'eventType'
     | 'eventDeclaration'
     | 'eventOccurrence'
   label: string
   data?: Namespace | ObjectType | ObjectInstance | RelationshipType | IndustrialEventType | EventDeclaration | IndustrialEvent
+  /** Canonical entity identity when this row is one of several hierarchy appearances. */
+  selectionId?: string
   depth: number
   hasChildren: boolean
   isExpanded: boolean
@@ -269,6 +273,10 @@ export interface NodeRow {
    */
   relationshipType?: string
   relationshipParentId?: string
+}
+
+export function rowSelectionId(row: NodeRow): string {
+  return row.selectionId ?? row.id
 }
 
 export interface MarkerRow {
@@ -347,8 +355,13 @@ export interface TreeBuildInput {
   relationshipErrors?: Map<string, string>
   /** Optional Industrial Events browser data. Omitted for non-event servers and pure object-tree tests. */
   eventsAvailable?: boolean
+  eventDeclarationsAvailable?: boolean
   eventTypes?: IndustrialEventType[]
   eventDeclarations?: EventDeclaration[]
+  declarationsByObject?: Map<string, EventDeclaration[]>
+  declarationErrorsByObject?: Map<string, string>
+  declarationTemplatesByType?: Map<string, EventDeclaration[]>
+  declarationTemplateErrorsByType?: Map<string, string>
   eventOccurrences?: IndustrialEvent[]
   eventBrowserLoading?: boolean
   eventBrowserError?: string | null
@@ -392,8 +405,13 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
     compositionErrors = new Map<string, string>(), relationshipErrors = new Map<string, string>(),
   } = input
   const eventsAvailable = input.eventsAvailable ?? false
+  const eventDeclarationsAvailable = input.eventDeclarationsAvailable ?? false
   const eventTypes = input.eventTypes ?? []
   const eventDeclarations = input.eventDeclarations ?? []
+  const declarationsByObject = input.declarationsByObject ?? new Map<string, EventDeclaration[]>()
+  const declarationErrorsByObject = input.declarationErrorsByObject ?? new Map<string, string>()
+  const declarationTemplatesByType = input.declarationTemplatesByType ?? new Map<string, EventDeclaration[]>()
+  const declarationTemplateErrorsByType = input.declarationTemplateErrorsByType ?? new Map<string, string>()
   const eventOccurrences = input.eventOccurrences ?? []
   const eventBrowserLoading = input.eventBrowserLoading ?? false
   const eventBrowserError = input.eventBrowserError ?? null
@@ -416,6 +434,12 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
   }
 
   const hierarchyChildrenOf = (parentId: string) => getHierarchyChildren(parentId, input)
+  const declarationMatches = (declaration: EventDeclaration) => !filterText || [
+    declaration.displayName,
+    declaration.elementId,
+    declaration.eventTypeId,
+    declaration.instanceElementId ?? '',
+  ].some(value => value.toLowerCase().includes(filterText))
 
   // Filter support sets. To make deep matches surface their ancestors:
   //   matchingTypeIds: type IDs with ≥1 matching object (keeps the type and its
@@ -447,6 +471,17 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
     }
     for (const obj of relatedIndex.values()) {
       if (objMatches(obj)) pending.push(obj.elementId)
+    }
+    // The global declaration catalog makes mounted declarations searchable,
+    // while the actual mounted rows are still loaded through object-centric
+    // relatedElementId requests below.
+    for (const declaration of eventDeclarations) {
+      if (!declarationMatches(declaration)) continue
+      if (declaration.templateForTypeElementId) matchingTypeIds.add(declaration.templateForTypeElementId)
+      if (declaration.instanceElementId) pending.push(declaration.instanceElementId)
+      for (const reference of declaration.references ?? []) {
+        if (reference.relationshipTypeElementId === 'DeclaredAt') pending.push(reference.targetElementId)
+      }
     }
     while (pending.length > 0) {
       const id = pending.pop()!
@@ -604,17 +639,26 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
       : undefined
     const relGroups = related && related.length > 0 ? groupRelatedObjects(related) : null
     const relatedError = relationshipErrors.get(obj.elementId)
+    const mountedDeclarations = declarationsByObject.get(obj.elementId)
+    const declarationError = declarationErrorsByObject.get(obj.elementId)
+    const visibleDeclarations = mountedDeclarations?.filter(declarationMatches) ?? []
+    const declarationsUnresolved = eventDeclarationsAvailable && mountedDeclarations === undefined && declarationError === undefined
     const expanded = isExpanded(id)
     const index = rows.length
     rows.push({
       kind: 'node', key, id, nodeType: 'object', label: getObjectLabel(obj),
-      data: obj, depth, hasChildren: children.length > 0 || !!relGroups || relatedError !== undefined, isExpanded: expanded,
+      data: obj, depth, hasChildren: children.length > 0 || !!relGroups || relatedError !== undefined ||
+        visibleDeclarations.length > 0 || declarationError !== undefined || declarationsUnresolved,
+      isExpanded: expanded,
       count: children.length > 0 ? children.length : undefined,
       parentIndex, isComponent,
     })
     if (!expanded) return
     if (relatedError !== undefined) {
       pushMarker(`${key}#error`, depth + 1, `(failed to load relationships: ${relatedError})`, index)
+    }
+    if (declarationError !== undefined) {
+      pushMarker(`${key}#event-declarations-error`, depth + 1, `(failed to load event declarations: ${declarationError})`, index)
     }
     const childAncestors = new Set(ancestors)
     childAncestors.add(obj.elementId)
@@ -632,6 +676,42 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
       for (let i = 0; i < limit; i++) emitChild(visible[i])
       if (limit < visible.length) pushMore(id, key, depth + 1, limit, visible.length, index)
       emitForcedObjects(visible, limit, pathHierIds, emitChild)
+    }
+    if (visibleDeclarations.length > 0) {
+      const declarationGroupId = `eventdeclgroup:${obj.elementId}`
+      const declarationGroupKey = `${key}#event-declarations`
+      const declarationGroupExpanded = isExpanded(declarationGroupId)
+      const declarationGroupIndex = rows.length
+      rows.push({
+        kind: 'node', key: declarationGroupKey, id: declarationGroupId,
+        nodeType: 'eventDeclarationGroup', label: 'Event Declarations',
+        depth: depth + 1, hasChildren: true, isExpanded: declarationGroupExpanded,
+        count: visibleDeclarations.length, parentIndex: index,
+      })
+      if (declarationGroupExpanded) {
+        const declarationLimit = pageLimit(declarationGroupId, visibleDeclarations.length)
+        for (let declarationIndex = 0; declarationIndex < declarationLimit; declarationIndex++) {
+          const declaration = visibleDeclarations[declarationIndex]
+          const canonicalId = `eventdecl:${encodeURIComponent(declaration.elementId)}`
+          const mountedId = `eventdecl-mounted:${encodeURIComponent(obj.elementId)}:${encodeURIComponent(declaration.elementId)}`
+          rows.push({
+            kind: 'node', key: `${declarationGroupKey}/${declaration.elementId}`,
+            id: mountedId, selectionId: canonicalId, nodeType: 'eventDeclaration',
+            label: declaration.displayName, data: declaration, depth: depth + 2,
+            hasChildren: false, isExpanded: false, parentIndex: declarationGroupIndex,
+          })
+        }
+        if (declarationLimit < visibleDeclarations.length) {
+          pushMore(
+            declarationGroupId,
+            declarationGroupKey,
+            depth + 2,
+            declarationLimit,
+            visibleDeclarations.length,
+            declarationGroupIndex,
+          )
+        }
+      }
     }
     if (relGroups) {
       for (const [relType, relatedObjs] of relGroups) {
@@ -719,6 +799,38 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
         parentIndex: nsIndex,
       })
       if (!typeExpanded) return
+
+      const templates = (declarationTemplatesByType.get(type.elementId) ?? []).filter(declarationMatches)
+      const templateError = declarationTemplateErrorsByType.get(type.elementId)
+      if (templateError) {
+        pushMarker(`${typeId}#event-declaration-templates-error`, 3, `(failed to load event declaration templates: ${templateError})`, typeIndex)
+      }
+      if (templates.length > 0) {
+        const groupId = `eventdecltemplategroup:${type.elementId}`
+        const groupExpanded = isExpanded(groupId)
+        const groupIndex = rows.length
+        rows.push({
+          kind: 'node', key: groupId, id: groupId,
+          nodeType: 'eventDeclarationGroup', label: 'Event Declaration Templates',
+          depth: 3, hasChildren: true, isExpanded: groupExpanded,
+          count: templates.length, parentIndex: typeIndex,
+        })
+        if (groupExpanded) {
+          const limit = pageLimit(groupId, templates.length)
+          for (let index = 0; index < limit; index++) {
+            const declaration = templates[index]
+            const canonicalId = `eventdecl:${encodeURIComponent(declaration.elementId)}`
+            rows.push({
+              kind: 'node', key: `${groupId}/${declaration.elementId}`,
+              id: `eventdecl-template:${encodeURIComponent(type.elementId)}:${encodeURIComponent(declaration.elementId)}`,
+              selectionId: canonicalId, nodeType: 'eventDeclaration',
+              label: declaration.displayName, data: declaration, depth: 4,
+              hasChildren: false, isExpanded: false, parentIndex: groupIndex,
+            })
+          }
+          if (limit < templates.length) pushMore(groupId, groupId, 4, limit, templates.length, groupIndex)
+        }
+      }
 
       const typeObjects = allObjects.length > 0
         ? catalogObjectsByType.get(type.elementId) ?? []
@@ -899,12 +1011,6 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
       type.version,
       type.namespaceUri,
     ].some(value => value.toLowerCase().includes(filterText))
-    const declarationMatches = (declaration: EventDeclaration) => !filterText || [
-      declaration.displayName,
-      declaration.elementId,
-      declaration.eventTypeId,
-      declaration.instanceElementId ?? '',
-    ].some(value => value.toLowerCase().includes(filterText))
     const occurrenceMatches = (event: IndustrialEvent) => !filterText || [
       event.eventId,
       event.eventType.elementId,
@@ -1035,6 +1141,7 @@ export async function loadChildrenFor(row: NodeRow): Promise<void> {
     id === EVENT_TYPES_FOLDER_ID ||
     id === EVENT_DECLARATIONS_FOLDER_ID ||
     id === EVENT_OCCURRENCES_FOLDER_ID ||
+    (id.startsWith('hier:') && !!client.getCapabilities()?.events?.declarations) ||
     (id.startsWith('obj:') && !!(data as ObjectInstance | undefined)?.isComposition) ||
     (id.startsWith('hier:') && useExplorerStore.getState().relationshipErrors.has((data as ObjectInstance).elementId))
   if (!lazy) return fetchChildrenFor(client, row)
@@ -1061,6 +1168,9 @@ async function fetchChildrenFor(client: I3XClient, row: NodeRow): Promise<void> 
     return
   }
 
+  // Synthetic grouping rows contain data already resolved for their parent.
+  if (nodeType === 'eventDeclarationGroup') return
+
   // Synthetic grouping row: its related objects are resolved by the tree's
   // lazy visible-window effect (resolveRelationshipGroups), not by expanding it.
   if (nodeType === 'relationshipGroup') return
@@ -1075,18 +1185,21 @@ async function fetchChildrenFor(client: I3XClient, row: NodeRow): Promise<void> 
 
   // Re-fetch objects for this type whenever expanding (always fresh)
   if (nodeType === 'objectType') {
+    const objectType = data as ObjectType
+    const eventState = useEventsStore.getState()
+    const retryTemplates = eventState.declarationTemplateErrorsByType.has(objectType.elementId)
+    const templates = refreshTypeDeclarationTemplates(client, [objectType.elementId], retryTemplates)
     // The loaded catalog already holds the type's instances; a per-type list of 100k+ would parse on the main thread.
     if (useExplorerStore.getState().allObjectsLoaded) {
       try {
-        await refreshAllObjects(client)
+        await Promise.all([refreshAllObjects(client), templates])
       } catch (err) {
         console.error('Failed to refresh all objects:', err)
       }
       return
     }
     try {
-      const objectType = data as ObjectType
-      const objects = await client.getObjects(objectType.elementId)
+      const [objects] = await Promise.all([client.getObjects(objectType.elementId), templates])
       await resolveCompositionFlags(client, objects)
       setObjects(objectType.elementId, objects)
     } catch (err) {
@@ -1119,9 +1232,13 @@ async function fetchChildrenFor(client: I3XClient, row: NodeRow): Promise<void> 
   // cache; both are refreshed by the tree's background poll. A failed lookup is retried now.
   if (id.startsWith('hier:')) {
     const obj = data as ObjectInstance
-    if (useExplorerStore.getState().relationshipErrors.has(obj.elementId)) {
-      await resolveRelationshipGroups(client, [obj], true)
-    }
+    const retryRelationships = useExplorerStore.getState().relationshipErrors.has(obj.elementId)
+    const eventState = useEventsStore.getState()
+    const retryDeclarations = eventState.declarationErrorsByObject.has(obj.elementId)
+    await Promise.all([
+      retryRelationships ? resolveRelationshipGroups(client, [obj], true) : Promise.resolve(),
+      refreshObjectDeclarations(client, [obj.elementId], retryDeclarations),
+    ])
     return
   }
 
@@ -1152,13 +1269,13 @@ async function fetchChildrenFor(client: I3XClient, row: NodeRow): Promise<void> 
 /** The full click/Enter behavior for a node row: select, toggle, fetch. */
 export function activateRow(row: NodeRow): void {
   const { toggleNode, selectItem } = useExplorerStore.getState()
-  // A relationship-type grouping row is not a real element: toggle only.
-  if (row.nodeType === 'relationshipGroup') {
+  // Grouping rows are not real elements: toggle only.
+  if (row.nodeType === 'relationshipGroup' || row.nodeType === 'eventDeclarationGroup') {
     toggleNode(row.id)
     return
   }
   if (row.data && row.nodeType !== 'folder') {
-    selectItem({ type: row.nodeType, id: row.id, data: row.data } as SelectedItem)
+    selectItem({ type: row.nodeType, id: row.selectionId ?? row.id, data: row.data } as SelectedItem)
   }
   if (row.hasChildren) {
     toggleNode(row.id)

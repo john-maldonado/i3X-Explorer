@@ -29,10 +29,11 @@ import {
   EVENT_TYPES_FOLDER_ID,
   EVENT_DECLARATIONS_FOLDER_ID,
   EVENT_OCCURRENCES_FOLDER_ID,
+  rowSelectionId,
   type TreeRow,
   type NodeRow,
 } from './treeData'
-import { refreshEventBrowser } from '../../services/eventBrowser'
+import { refreshEventBrowser, refreshObjectDeclarations, refreshTypeDeclarationTemplates } from '../../services/eventBrowser'
 
 const BACKGROUND_POLL_ENABLED = true
 
@@ -107,8 +108,14 @@ export function TreeView() {
   const eventBrowserLoading = useEventsStore(s => s.browserLoading)
   const eventBrowserError = useEventsStore(s => s.browserError)
   const occurrenceNextPageCursor = useEventsStore(s => s.occurrenceNextPageCursor)
+  const declarationsByObject = useEventsStore(s => s.declarationsByObject)
+  const declarationErrorsByObject = useEventsStore(s => s.declarationErrorsByObject)
+  const declarationTemplatesByType = useEventsStore(s => s.declarationTemplatesByType)
+  const declarationTemplateErrorsByType = useEventsStore(s => s.declarationTemplateErrorsByType)
   const isConnected = useConnectionStore(state => state.isConnected)
-  const eventsAvailable = !!getClient()?.getCapabilities()?.events
+  const eventCapabilities = getClient()?.getCapabilities()?.events
+  const eventsAvailable = !!eventCapabilities
+  const eventDeclarationsAvailable = !!eventCapabilities?.declarations
 
   // The input tracks searchQuery directly; the expensive rebuild follows the
   // deferred value, so typing never blocks on filtering a 58k-object catalog.
@@ -143,8 +150,13 @@ export function TreeView() {
       compositionErrors,
       relationshipErrors,
       eventsAvailable,
+      eventDeclarationsAvailable,
       eventTypes,
       eventDeclarations,
+      declarationsByObject,
+      declarationErrorsByObject,
+      declarationTemplatesByType,
+      declarationTemplateErrorsByType,
       eventOccurrences,
       eventBrowserLoading,
       eventBrowserError,
@@ -154,8 +166,10 @@ export function TreeView() {
      childObjects, childrenByParent, compositionCache, expandedNodes,
      childPageLimits, filterText, objectIndex, searchIndex, objectCountByType, catalogObjectsByType,
      showRelationshipsInTree, showComponentsInTree, relatedObjects, relationshipInstances, hierarchyComponents,
-     compositionErrors, relationshipErrors, eventsAvailable, eventTypes, eventDeclarations,
-     eventOccurrences, eventBrowserLoading, eventBrowserError, occurrenceNextPageCursor]
+     compositionErrors, relationshipErrors, eventsAvailable, eventDeclarationsAvailable, eventTypes, eventDeclarations,
+     declarationsByObject, declarationErrorsByObject, declarationTemplatesByType,
+     declarationTemplateErrorsByType, eventOccurrences, eventBrowserLoading,
+     eventBrowserError, occurrenceNextPageCursor]
   )
   const baseRows = useMemo(
     () => traceSpan('tree rows', () => buildTreeRows({ ...buildInput, selectedId: null })),
@@ -164,7 +178,7 @@ export function TreeView() {
   // The selection only changes the output when its row is paged out, so a
   // plain click doesn't pay for a full rebuild.
   const rows = useMemo(() => {
-    if (!selectedId || baseRows.some(r => r.kind === 'node' && r.id === selectedId)) return baseRows
+    if (!selectedId || baseRows.some(r => r.kind === 'node' && rowSelectionId(r) === selectedId)) return baseRows
     return traceSpan('tree rows (selection)', () => buildTreeRows({ ...buildInput, selectedId }))
   }, [baseRows, buildInput, selectedId])
 
@@ -253,6 +267,61 @@ export function TreeView() {
     const handle = setTimeout(() => { void resolveRelationshipGroups(client, [...targets.values()]) }, 150)
     return () => clearTimeout(handle)
   }, [virtualItems, rows, relatedObjects, hierarchyComponents, relationshipErrors])
+
+  // Mounted declarations are discovered from the server per object, never by
+  // manufacturing inverse relationships from the downloaded global catalog.
+  // Resolve only visible hierarchy rows and their ancestors, mirroring the
+  // existing lazy relationship lookup so very large models stay bounded.
+  useEffect(() => {
+    const client = getClient()
+    if (!client || !eventDeclarationsAvailable) return
+    const targets = new Set<string>()
+    for (const vi of virtualItems) {
+      let index = vi.index
+      while (index >= 0) {
+        const row = rows[index]
+        if (row.kind === 'node' && row.nodeType === 'object' && row.id.startsWith('hier:')) {
+          const object = row.data as ObjectInstance
+          if (!declarationsByObject.has(object.elementId) && !declarationErrorsByObject.has(object.elementId)) {
+            targets.add(object.elementId)
+          }
+        }
+        index = row.parentIndex
+      }
+    }
+    if (targets.size === 0) return
+    const handle = setTimeout(() => { void refreshObjectDeclarations(client, targets) }, 150)
+    return () => clearTimeout(handle)
+  }, [
+    virtualItems,
+    rows,
+    eventDeclarationsAvailable,
+    declarationsByObject,
+    declarationErrorsByObject,
+  ])
+
+  useEffect(() => {
+    const client = getClient()
+    if (!client || !eventDeclarationsAvailable) return
+    const targets = new Set<string>()
+    for (const vi of virtualItems) {
+      const row = rows[vi.index]
+      if (row.kind !== 'node' || row.nodeType !== 'objectType' || !row.isExpanded) continue
+      const type = row.data as { elementId: string }
+      if (!declarationTemplatesByType.has(type.elementId) && !declarationTemplateErrorsByType.has(type.elementId)) {
+        targets.add(type.elementId)
+      }
+    }
+    if (targets.size === 0) return
+    const handle = setTimeout(() => { void refreshTypeDeclarationTemplates(client, targets) }, 150)
+    return () => clearTimeout(handle)
+  }, [
+    virtualItems,
+    rows,
+    eventDeclarationsAvailable,
+    declarationTemplatesByType,
+    declarationTemplateErrorsByType,
+  ])
 
   // ── Sticky ancestor header ────────────────────────────────────────────────
   // While scrolled deep inside one parent's (possibly enormous) child list, its
@@ -374,7 +443,7 @@ export function TreeView() {
 
     const current = focusedIndex !== null && focusedIndex < rows.length
       ? focusedIndex
-      : Math.max(0, rows.findIndex(r => r.kind === 'node' && r.id === selectedId))
+      : Math.max(0, rows.findIndex(r => r.kind === 'node' && rowSelectionId(r) === selectedId))
     const row = rows[current]
 
     switch (event.key) {
@@ -458,7 +527,7 @@ export function TreeView() {
     if (lastRevealedRef.current === selectedId) return
     const scrollEl = scrollRef.current
     if (!scrollEl) return
-    const index = rows.findIndex(r => r.kind === 'node' && r.id === selectedId)
+    const index = rows.findIndex(r => r.kind === 'node' && rowSelectionId(r) === selectedId)
     // Not in the visible forest yet (data loading, ancestor collapsed): leave
     // the ref unset so a later rows change retries.
     if (index === -1) return
@@ -494,7 +563,7 @@ export function TreeView() {
   // The guide column under the selected node is accented for its descendants,
   // so the subtree you're working in reads at a glance.
   const selectedRowIndex = useMemo(
-    () => (selectedId ? rows.findIndex(r => r.kind === 'node' && r.id === selectedId) : -1),
+    () => (selectedId ? rows.findIndex(r => r.kind === 'node' && rowSelectionId(r) === selectedId) : -1),
     [rows, selectedId]
   )
   const activeGuideFor = useCallback((index: number): number | null => {
@@ -514,6 +583,7 @@ export function TreeView() {
 
     const { expandedNodes, relationshipTypes } = useExplorerStore.getState()
     const typeIds: string[] = []
+    const expandedTypeIds: string[] = []
     const compositionIds: string[] = []
     const hierarchyIds: string[] = []
     const relationships: RelationshipType[] = []
@@ -524,6 +594,7 @@ export function TreeView() {
     for (const nodeId of expandedNodes) {
       // With the catalog loaded, a type's instances come from it (refreshed off the main thread).
       if (nodeId.startsWith('type:')) {
+        expandedTypeIds.push(nodeId.slice('type:'.length))
         if (catalogLoaded) refreshCatalog = true
         else typeIds.push(nodeId.slice('type:'.length))
       }
@@ -557,6 +628,9 @@ export function TreeView() {
       refreshCatalog ? logged('all objects', refreshAllObjects(client, true)) : null,
       refreshRoots ? logged('root objects', loadHierarchicalRoots(client)) : null,
       refreshEvents ? logged('events', refreshEventBrowser(client, true)) : null,
+      eventDeclarationsAvailable && expandedTypeIds.length > 0
+        ? logged('event declaration templates', refreshTypeDeclarationTemplates(client, expandedTypeIds, true))
+        : null,
       ...relationships.map(relationship => loadRelationshipInstances(client, relationship)),
     ])
 
@@ -615,7 +689,10 @@ export function TreeView() {
       }
     }
     await resolveRelationshipGroups(client, [...hierarchyObjects.values()], true)
-  }, [])
+    if (eventDeclarationsAvailable) {
+      await refreshObjectDeclarations(client, hierarchyObjects.keys(), true)
+    }
+  }, [eventDeclarationsAvailable])
 
   // Background poll on configured interval (0 = disabled)
   useEffect(() => {
