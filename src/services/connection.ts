@@ -10,6 +10,7 @@ import { useExplorerStore } from '../stores/explorer'
 import { useSubscriptionsStore } from '../stores/subscriptions'
 import { catalogAvailable, ensureAllObjectsLoaded, loadHierarchicalRoots } from './catalog'
 import { clearServerQueries } from '../data/queryClient'
+import { refreshEventBrowser } from './eventBrowser'
 
 /**
  * The connect/disconnect flows, extracted from the Toolbar so the connection
@@ -63,6 +64,13 @@ export async function performConnect(): Promise<void> {
         connection.setRedirectNotice({ from: serverUrl, to: finalUrl })
       }
       connection.addRecentConnection({ url: finalUrl, auth: activeCredentials?.type ?? 'none' })
+
+      // Optional and non-blocking: event discovery/history populate the same
+      // sidebar tree when the server advertises Industrial Events. A failure
+      // here must not prevent ordinary i3X 1.0 browsing from connecting.
+      refreshEventBrowser(client, true).catch(err => {
+        console.warn('Industrial Events browser prefetch failed:', err)
+      })
 
       // Load initial data
       explorer.setLoading(true)

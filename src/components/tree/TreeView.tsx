@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useExplorerStore, CHILD_PAGE_SIZE } from '../../stores/explorer'
 import { useConnectionStore } from '../../stores/connection'
+import { useEventsStore } from '../../stores/events'
 import { getClient } from '../../api/client'
 import type { ObjectInstance, RelationshipType } from '../../api/types'
 import { TreeNode, TreeMoreNode, TreeRowIcon, IndentGuides } from './TreeNode'
@@ -24,9 +25,14 @@ import {
   NAMESPACES_FOLDER_ID,
   OBJECTS_FOLDER_ID,
   HIERARCHICAL_FOLDER_ID,
+  EVENTS_FOLDER_ID,
+  EVENT_TYPES_FOLDER_ID,
+  EVENT_DECLARATIONS_FOLDER_ID,
+  EVENT_OCCURRENCES_FOLDER_ID,
   type TreeRow,
   type NodeRow,
 } from './treeData'
+import { refreshEventBrowser } from '../../services/eventBrowser'
 
 const BACKGROUND_POLL_ENABLED = true
 
@@ -95,7 +101,14 @@ export function TreeView() {
   const relationshipInstances = useExplorerStore(s => s.relationshipInstances)
   const compositionErrors = useExplorerStore(s => s.compositionErrors)
   const relationshipErrors = useExplorerStore(s => s.relationshipErrors)
+  const eventTypes = useEventsStore(s => s.eventTypes)
+  const eventDeclarations = useEventsStore(s => s.declarations)
+  const eventOccurrences = useEventsStore(s => s.occurrences)
+  const eventBrowserLoading = useEventsStore(s => s.browserLoading)
+  const eventBrowserError = useEventsStore(s => s.browserError)
+  const occurrenceNextPageCursor = useEventsStore(s => s.occurrenceNextPageCursor)
   const isConnected = useConnectionStore(state => state.isConnected)
+  const eventsAvailable = !!getClient()?.getCapabilities()?.events
 
   // The input tracks searchQuery directly; the expensive rebuild follows the
   // deferred value, so typing never blocks on filtering a 58k-object catalog.
@@ -129,12 +142,20 @@ export function TreeView() {
       relationshipInstances,
       compositionErrors,
       relationshipErrors,
+      eventsAvailable,
+      eventTypes,
+      eventDeclarations,
+      eventOccurrences,
+      eventBrowserLoading,
+      eventBrowserError,
+      eventOccurrencesHaveMore: occurrenceNextPageCursor !== null,
     }),
     [namespaces, objectTypes, relationshipTypes, objects, allObjects, hierarchicalRoots,
      childObjects, childrenByParent, compositionCache, expandedNodes,
      childPageLimits, filterText, objectIndex, searchIndex, objectCountByType, catalogObjectsByType,
      showRelationshipsInTree, showComponentsInTree, relatedObjects, relationshipInstances, hierarchyComponents,
-     compositionErrors, relationshipErrors]
+     compositionErrors, relationshipErrors, eventsAvailable, eventTypes, eventDeclarations,
+     eventOccurrences, eventBrowserLoading, eventBrowserError, occurrenceNextPageCursor]
   )
   const baseRows = useMemo(
     () => traceSpan('tree rows', () => buildTreeRows({ ...buildInput, selectedId: null })),
@@ -498,6 +519,7 @@ export function TreeView() {
     const relationships: RelationshipType[] = []
     let refreshCatalog = false
     let refreshRoots = false
+    let refreshEvents = false
     const catalogLoaded = useExplorerStore.getState().allObjectsLoaded
     for (const nodeId of expandedNodes) {
       // With the catalog loaded, a type's instances come from it (refreshed off the main thread).
@@ -516,6 +538,12 @@ export function TreeView() {
         refreshCatalog = true
         refreshRoots = true
       }
+      else if (
+        nodeId === EVENTS_FOLDER_ID ||
+        nodeId === EVENT_TYPES_FOLDER_ID ||
+        nodeId === EVENT_DECLARATIONS_FOLDER_ID ||
+        nodeId === EVENT_OCCURRENCES_FOLDER_ID
+      ) refreshEvents = true
     }
 
     const logged = <T,>(what: string, request: Promise<T>): Promise<T | null> =>
@@ -528,6 +556,7 @@ export function TreeView() {
     const selfApplying = Promise.all([
       refreshCatalog ? logged('all objects', refreshAllObjects(client, true)) : null,
       refreshRoots ? logged('root objects', loadHierarchicalRoots(client)) : null,
+      refreshEvents ? logged('events', refreshEventBrowser(client, true)) : null,
       ...relationships.map(relationship => loadRelationshipInstances(client, relationship)),
     ])
 
@@ -609,7 +638,8 @@ export function TreeView() {
     expandNode(NAMESPACES_FOLDER_ID)
     expandNode(OBJECTS_FOLDER_ID)
     expandNode(HIERARCHICAL_FOLDER_ID)
-  }, [searchQuery])
+    if (eventsAvailable) expandNode(EVENTS_FOLDER_ID)
+  }, [eventsAvailable, searchQuery])
 
   const hasNamespaces = namespaces.length > 0
   const firstNodeItem = virtualItems.find(vi => rows[vi.index]?.kind === 'node')

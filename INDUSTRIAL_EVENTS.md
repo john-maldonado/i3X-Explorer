@@ -19,6 +19,7 @@ subscription behavior.
 - [x] Ignore SSE IDs and reconnect from server-held acknowledged progress.
 - [x] Keep at-least-once duplicates visible until explicit acknowledgment.
 - [x] Add a capability-gated Events workspace for catalog, history, subscriptions, and publication.
+- [x] Add Event Types, Declarations, and immutable Occurrences to the native sidebar tree.
 - [x] Preserve omitted versus explicit empty selectors at the API boundary.
 - [x] Run the opt-in PostgreSQL live integration test.
 - [x] Exercise the complete workspace visually against the demo server.
@@ -31,6 +32,12 @@ The Events button appears only when `GET /info` advertises
 `capabilities.events`. Optional controls follow the individual flags: declaration
 discovery, publication, payload predicates, replay, resume, and SSE streaming are
 not presented as implemented when the server reports them unavailable.
+
+The same capability adds an Events branch to the virtualized sidebar tree. Its
+catalog definitions and first historical snapshot are fetched independently, so
+a history failure does not hide usable event types or declarations. Selecting a
+type, declaration, or occurrence creates a normal Back/Forward navigation stop
+and opens its detail pane; the full Events workspace remains one click away.
 
 Historical queries expose occurrence and recorded time bases, half-open bounds,
 structured selectors and payload predicates, pagination, the snapshot boundary,

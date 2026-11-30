@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildTreeRows,
+  activateRow,
   groupRelatedObjects,
   isHierarchicalRelationship,
   loadChildrenFor,
@@ -8,6 +9,10 @@ import {
   HIERARCHICAL_FOLDER_ID,
   NAMESPACES_FOLDER_ID,
   OBJECTS_FOLDER_ID,
+  EVENTS_FOLDER_ID,
+  EVENT_TYPES_FOLDER_ID,
+  EVENT_DECLARATIONS_FOLDER_ID,
+  EVENT_OCCURRENCES_FOLDER_ID,
   type TreeBuildInput,
   type TreeRow,
   type NodeRow,
@@ -251,6 +256,83 @@ describe('root folder catalog loading', () => {
     await ensureAllObjectsLoaded(client, { force: true })
 
     expect(getBytes.mock.calls.map(([etag]) => etag)).toEqual([undefined, '"c1"', undefined, '"c1"'])
+  })
+})
+
+describe('buildTreeRows: Industrial Events browser', () => {
+  const eventType = {
+    elementId: 'conformance.BatchCompleted',
+    namespaceUri: 'urn:i3x:conformance',
+    sourceTypeId: 'BatchCompleted',
+    displayName: 'Batch Completed',
+    version: '1.0.0',
+    schema: { type: 'object' },
+  }
+  const declaration = {
+    elementId: 'demo-batch-completed',
+    displayName: 'Demo Batch Completed',
+    eventTypeId: 'conformance.BatchCompleted',
+    supportedVersions: ['1.0.0'],
+    status: 'active' as const,
+  }
+  const occurrence = {
+    eventId: 'batch-42',
+    eventType: { elementId: 'conformance.BatchCompleted', version: '1.0.0' },
+    occurredAt: '2026-11-30T12:00:00Z',
+    recordedAt: '2026-11-30T12:00:01Z',
+    source: 'line-1',
+    declarationId: 'demo-batch-completed',
+    references: [],
+    payload: { batchNumber: 42 },
+  }
+
+  it('omits the Events root when the capability is absent', () => {
+    const rows = buildTreeRows(input())
+    expect(nodeIndexOf(rows, EVENTS_FOLDER_ID)).toBe(-1)
+  })
+
+  it('nests versioned types, declarations, and occurrences in the shared tree', () => {
+    const rows = buildTreeRows(input({
+      eventsAvailable: true,
+      eventTypes: [eventType],
+      eventDeclarations: [declaration],
+      eventOccurrences: [occurrence],
+      expandedNodes: new Set([
+        EVENTS_FOLDER_ID,
+        EVENT_TYPES_FOLDER_ID,
+        EVENT_DECLARATIONS_FOLDER_ID,
+        EVENT_OCCURRENCES_FOLDER_ID,
+      ]),
+    }))
+
+    const eventsIndex = nodeIndexOf(rows, EVENTS_FOLDER_ID)
+    const typesIndex = nodeIndexOf(rows, EVENT_TYPES_FOLDER_ID)
+    const declarationsIndex = nodeIndexOf(rows, EVENT_DECLARATIONS_FOLDER_ID)
+    const occurrencesIndex = nodeIndexOf(rows, EVENT_OCCURRENCES_FOLDER_ID)
+    expect(eventsIndex).toBeGreaterThan(-1)
+    expect(rows[typesIndex]).toMatchObject({ parentIndex: eventsIndex, count: 1 })
+    expect(rows[declarationsIndex]).toMatchObject({ parentIndex: eventsIndex, count: 1 })
+    expect(rows[occurrencesIndex]).toMatchObject({ parentIndex: eventsIndex, count: 1 })
+    expect(rows.find(row => row.kind === 'node' && row.nodeType === 'eventType'))
+      .toMatchObject({ label: 'Batch Completed · 1.0.0', parentIndex: typesIndex })
+    expect(rows.find(row => row.kind === 'node' && row.nodeType === 'eventDeclaration'))
+      .toMatchObject({ label: 'Demo Batch Completed', parentIndex: declarationsIndex })
+    expect(rows.find(row => row.kind === 'node' && row.nodeType === 'eventOccurrence'))
+      .toMatchObject({ label: 'batch-42', parentIndex: occurrencesIndex })
+  })
+
+  it('selects an occurrence as a native navigation stop', () => {
+    const rows = buildTreeRows(input({
+      eventsAvailable: true,
+      eventOccurrences: [occurrence],
+      expandedNodes: new Set([EVENTS_FOLDER_ID, EVENT_OCCURRENCES_FOLDER_ID]),
+    }))
+    const row = rows.find(item => item.kind === 'node' && item.nodeType === 'eventOccurrence') as NodeRow
+
+    activateRow(row)
+
+    expect(useExplorerStore.getState().selectedItem).toMatchObject({ type: 'eventOccurrence', data: occurrence })
+    expect(useExplorerStore.getState().activePage).toBeNull()
   })
 })
 

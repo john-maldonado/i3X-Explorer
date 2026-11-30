@@ -1,9 +1,13 @@
 import { create } from 'zustand'
 import type {
   EventCheckpoint,
+  EventDeclaration,
   EventDelivery,
+  EventPage,
   EventRetentionGap,
   EventSubscription,
+  IndustrialEvent,
+  IndustrialEventType,
 } from '../api/events'
 
 export function eventRegistrationKey(subscriptionId: string, registrationId: string): string {
@@ -11,6 +15,15 @@ export function eventRegistrationKey(subscriptionId: string, registrationId: str
 }
 
 interface EventState {
+  eventTypes: IndustrialEventType[]
+  declarations: EventDeclaration[]
+  occurrences: IndustrialEvent[]
+  occurrenceNextPageCursor: string | null
+  historyCoverage: EventPage['historyCoverage'] | null
+  catalogLoaded: boolean
+  occurrencesLoaded: boolean
+  browserLoading: boolean
+  browserError: string | null
   subscriptions: EventSubscription[]
   streaming: Set<string>
   deliveries: Map<string, EventDelivery[]>
@@ -18,6 +31,10 @@ interface EventState {
   retentionGaps: Map<string, EventRetentionGap>
   errors: Map<string, string>
 
+  setEventCatalog: (eventTypes: IndustrialEventType[], declarations: EventDeclaration[]) => void
+  setEventOccurrences: (page: EventPage) => void
+  setBrowserLoading: (loading: boolean) => void
+  setBrowserError: (error: string | null) => void
   setSubscriptions: (subscriptions: EventSubscription[]) => void
   setStreaming: (subscriptionId: string, streaming: boolean) => void
   addDelivery: (subscriptionId: string, delivery: EventDelivery) => void
@@ -31,6 +48,15 @@ interface EventState {
 }
 
 const EMPTY = {
+  eventTypes: [] as IndustrialEventType[],
+  declarations: [] as EventDeclaration[],
+  occurrences: [] as IndustrialEvent[],
+  occurrenceNextPageCursor: null as string | null,
+  historyCoverage: null as EventPage['historyCoverage'] | null,
+  catalogLoaded: false,
+  occurrencesLoaded: false,
+  browserLoading: false,
+  browserError: null as string | null,
   subscriptions: [] as EventSubscription[],
   streaming: new Set<string>(),
   deliveries: new Map<string, EventDelivery[]>(),
@@ -41,6 +67,18 @@ const EMPTY = {
 
 export const useEventsStore = create<EventState>((set, get) => ({
   ...EMPTY,
+
+  setEventCatalog: (eventTypes, declarations) => set({ eventTypes, declarations, catalogLoaded: true }),
+
+  setEventOccurrences: page => set({
+    occurrences: page.events,
+    occurrenceNextPageCursor: page.nextPageCursor ?? null,
+    historyCoverage: page.historyCoverage,
+    occurrencesLoaded: true,
+  }),
+
+  setBrowserLoading: browserLoading => set({ browserLoading }),
+  setBrowserError: browserError => set({ browserError }),
 
   setSubscriptions: subscriptions => set({ subscriptions }),
 
@@ -141,6 +179,15 @@ export const useEventsStore = create<EventState>((set, get) => ({
   },
 
   reset: () => set({
+    eventTypes: [],
+    declarations: [],
+    occurrences: [],
+    occurrenceNextPageCursor: null,
+    historyCoverage: null,
+    catalogLoaded: false,
+    occurrencesLoaded: false,
+    browserLoading: false,
+    browserError: null,
     subscriptions: [],
     streaming: new Set(),
     deliveries: new Map(),

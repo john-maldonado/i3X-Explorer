@@ -28,6 +28,7 @@ import {
   getGraphRelatedObjects,
   OBJECTS_FOLDER_ID,
   NAMESPACES_FOLDER_ID,
+  HIERARCHICAL_FOLDER_ID,
   type TreeRow,
   type NodeRow,
 } from './treeData'
@@ -319,7 +320,7 @@ function folderEntries(row: NodeRow): MenuEntry[] {
       disabled: allObjects.length === 0,
       onSelect: () => copyTextFrom(catalogObjectsJson(allObjects)),
     })
-  } else {
+  } else if (row.id === HIERARCHICAL_FOLDER_ID) {
     const { count } = surveySubtree(hierarchicalRoots, id => getHierarchyChildren(id, state).children)
     entries.push({
       kind: 'action',
@@ -383,5 +384,9 @@ export function buildTreeMenu(
     case 'namespace': return namespaceEntries(row)
     case 'folder': return folderEntries(row)
     case 'relationshipGroup': return relationshipGroupEntries(row)
+    case 'eventType':
+    case 'eventDeclaration':
+    case 'eventOccurrence':
+      return null
   }
 }

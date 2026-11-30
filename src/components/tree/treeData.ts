@@ -4,13 +4,19 @@ import {
   type SelectedItem, type RelationshipInstance, type RelationshipTypeInstances,
 } from '../../stores/explorer'
 import type { Namespace, ObjectType, ObjectInstance, RelationshipType } from '../../api/types'
+import type { EventDeclaration, IndustrialEvent, IndustrialEventType } from '../../api/events'
 import { bucketOf } from '../graph/relationshipColors'
 import { ensureAllObjectsLoaded, loadHierarchicalRoots, refreshAllObjects } from '../../services/catalog'
+import { refreshEventBrowser } from '../../services/eventBrowser'
 
 // Special folder IDs
 export const NAMESPACES_FOLDER_ID = 'folder:namespaces'
 export const OBJECTS_FOLDER_ID = 'folder:objects'
 export const HIERARCHICAL_FOLDER_ID = 'folder:hierarchical'
+export const EVENTS_FOLDER_ID = 'folder:events'
+export const EVENT_TYPES_FOLDER_ID = 'folder:event-types'
+export const EVENT_DECLARATIONS_FOLDER_ID = 'folder:event-declarations'
+export const EVENT_OCCURRENCES_FOLDER_ID = 'folder:event-occurrences'
 
 // Max depth for tree rendering to prevent infinite loops
 export const MAX_TREE_DEPTH = 20
@@ -234,9 +240,18 @@ export interface NodeRow {
   key: string
   /** Expansion/selection id: 'folder:…', 'ns:…', 'type:…', 'reltype:…', 'obj:…', 'hier:…', 'relobj:…', 'relgroup:…'. */
   id: string
-  nodeType: 'folder' | 'namespace' | 'objectType' | 'object' | 'relationshipType' | 'relationshipGroup'
+  nodeType:
+    | 'folder'
+    | 'namespace'
+    | 'objectType'
+    | 'object'
+    | 'relationshipType'
+    | 'relationshipGroup'
+    | 'eventType'
+    | 'eventDeclaration'
+    | 'eventOccurrence'
   label: string
-  data?: Namespace | ObjectType | ObjectInstance | RelationshipType
+  data?: Namespace | ObjectType | ObjectInstance | RelationshipType | IndustrialEventType | EventDeclaration | IndustrialEvent
   depth: number
   hasChildren: boolean
   isExpanded: boolean
@@ -330,6 +345,14 @@ export interface TreeBuildInput {
   compositionErrors?: Map<string, string>
   /** elementId → why its all-relationships lookup failed (store-maintained); read by hier: rows. */
   relationshipErrors?: Map<string, string>
+  /** Optional Industrial Events browser data. Omitted for non-event servers and pure object-tree tests. */
+  eventsAvailable?: boolean
+  eventTypes?: IndustrialEventType[]
+  eventDeclarations?: EventDeclaration[]
+  eventOccurrences?: IndustrialEvent[]
+  eventBrowserLoading?: boolean
+  eventBrowserError?: string | null
+  eventOccurrencesHaveMore?: boolean
 }
 
 export function getHierarchyChildren(
@@ -368,6 +391,13 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
     showRelationshipsInTree, relatedObjects, relationshipInstances,
     compositionErrors = new Map<string, string>(), relationshipErrors = new Map<string, string>(),
   } = input
+  const eventsAvailable = input.eventsAvailable ?? false
+  const eventTypes = input.eventTypes ?? []
+  const eventDeclarations = input.eventDeclarations ?? []
+  const eventOccurrences = input.eventOccurrences ?? []
+  const eventBrowserLoading = input.eventBrowserLoading ?? false
+  const eventBrowserError = input.eventBrowserError ?? null
+  const eventOccurrencesHaveMore = input.eventOccurrencesHaveMore ?? false
 
   const rows: TreeRow[] = []
   const isExpanded = (id: string) => expandedNodes.has(id)
@@ -857,6 +887,128 @@ export function buildTreeRows(input: TreeBuildInput): TreeRow[] {
     }
   }
 
+  // ── 4. Industrial Events folder ─────────────────────────────────────────
+  // This is capability gated and deliberately part of the same flattened,
+  // keyboard-accessible tree as the i3X model. Definitions and immutable
+  // occurrences are real selectable rows; the three category rows only group
+  // them and therefore behave like the existing root folders.
+  if (eventsAvailable) {
+    const eventTypeMatches = (type: IndustrialEventType) => !filterText || [
+      type.displayName,
+      type.elementId,
+      type.version,
+      type.namespaceUri,
+    ].some(value => value.toLowerCase().includes(filterText))
+    const declarationMatches = (declaration: EventDeclaration) => !filterText || [
+      declaration.displayName,
+      declaration.elementId,
+      declaration.eventTypeId,
+      declaration.instanceElementId ?? '',
+    ].some(value => value.toLowerCase().includes(filterText))
+    const occurrenceMatches = (event: IndustrialEvent) => !filterText || [
+      event.eventId,
+      event.eventType.elementId,
+      event.eventType.version,
+      event.source,
+      event.declarationId ?? '',
+      event.correlationId ?? '',
+      event.causationId ?? '',
+    ].some(value => value.toLowerCase().includes(filterText))
+
+    const visibleEventTypes = eventTypes.filter(eventTypeMatches)
+    const visibleDeclarations = eventDeclarations.filter(declarationMatches)
+    const visibleOccurrences = eventOccurrences.filter(occurrenceMatches)
+    const eventsExpanded = isExpanded(EVENTS_FOLDER_ID)
+    const eventsIndex = rows.length
+    rows.push({
+      kind: 'node', key: EVENTS_FOLDER_ID, id: EVENTS_FOLDER_ID,
+      nodeType: 'folder', label: 'Events', depth: 0,
+      hasChildren: true, isExpanded: eventsExpanded,
+      count: filterText
+        ? visibleEventTypes.length + visibleDeclarations.length + visibleOccurrences.length
+        : eventOccurrences.length > 0 ? eventOccurrences.length : undefined,
+      filtered: filterText ? true : undefined,
+      parentIndex: -1,
+    })
+
+    const emitCategory = (
+      id: string,
+      label: string,
+      total: number,
+      visibleTotal: number,
+      emitChildren: (categoryIndex: number) => void,
+    ) => {
+      const expanded = isExpanded(id)
+      const categoryIndex = rows.length
+      rows.push({
+        kind: 'node', key: id, id, nodeType: 'folder', label, depth: 1,
+        hasChildren: true, isExpanded: expanded,
+        count: filterText ? visibleTotal : total > 0 ? total : undefined,
+        filtered: filterText ? true : undefined,
+        parentIndex: eventsIndex,
+      })
+      if (expanded) emitChildren(categoryIndex)
+    }
+
+    if (eventsExpanded) {
+      emitCategory(EVENT_TYPES_FOLDER_ID, 'Event Types', eventTypes.length, visibleEventTypes.length, categoryIndex => {
+        const limit = pageLimit(EVENT_TYPES_FOLDER_ID, visibleEventTypes.length)
+        for (let index = 0; index < limit; index++) {
+          const type = visibleEventTypes[index]
+          const id = `eventtype:${encodeURIComponent(type.elementId)}:${encodeURIComponent(type.version)}`
+          rows.push({
+            kind: 'node', key: id, id, nodeType: 'eventType',
+            label: `${type.displayName} · ${type.version}`, data: type, depth: 2,
+            hasChildren: false, isExpanded: false, parentIndex: categoryIndex,
+          })
+        }
+        if (limit < visibleEventTypes.length) pushMore(EVENT_TYPES_FOLDER_ID, EVENT_TYPES_FOLDER_ID, 2, limit, visibleEventTypes.length, categoryIndex)
+        if (!eventBrowserLoading && visibleEventTypes.length === 0) {
+          pushMarker(`${EVENT_TYPES_FOLDER_ID}#empty`, 2, filterText ? 'No matching event types' : 'No event types', categoryIndex)
+        }
+      })
+
+      emitCategory(EVENT_DECLARATIONS_FOLDER_ID, 'Declarations', eventDeclarations.length, visibleDeclarations.length, categoryIndex => {
+        const limit = pageLimit(EVENT_DECLARATIONS_FOLDER_ID, visibleDeclarations.length)
+        for (let index = 0; index < limit; index++) {
+          const declaration = visibleDeclarations[index]
+          const id = `eventdecl:${encodeURIComponent(declaration.elementId)}`
+          rows.push({
+            kind: 'node', key: id, id, nodeType: 'eventDeclaration',
+            label: declaration.displayName, data: declaration, depth: 2,
+            hasChildren: false, isExpanded: false, parentIndex: categoryIndex,
+          })
+        }
+        if (limit < visibleDeclarations.length) pushMore(EVENT_DECLARATIONS_FOLDER_ID, EVENT_DECLARATIONS_FOLDER_ID, 2, limit, visibleDeclarations.length, categoryIndex)
+        if (!eventBrowserLoading && visibleDeclarations.length === 0) {
+          pushMarker(`${EVENT_DECLARATIONS_FOLDER_ID}#empty`, 2, filterText ? 'No matching declarations' : 'No declarations', categoryIndex)
+        }
+      })
+
+      emitCategory(EVENT_OCCURRENCES_FOLDER_ID, 'Occurrences', eventOccurrences.length, visibleOccurrences.length, categoryIndex => {
+        const limit = pageLimit(EVENT_OCCURRENCES_FOLDER_ID, visibleOccurrences.length)
+        for (let index = 0; index < limit; index++) {
+          const event = visibleOccurrences[index]
+          const id = `event:${encodeURIComponent(event.eventId)}`
+          rows.push({
+            kind: 'node', key: id, id, nodeType: 'eventOccurrence',
+            label: event.eventId, data: event, depth: 2,
+            hasChildren: false, isExpanded: false, parentIndex: categoryIndex,
+          })
+        }
+        if (limit < visibleOccurrences.length) pushMore(EVENT_OCCURRENCES_FOLDER_ID, EVENT_OCCURRENCES_FOLDER_ID, 2, limit, visibleOccurrences.length, categoryIndex)
+        if (eventOccurrencesHaveMore && !filterText) {
+          pushMarker(`${EVENT_OCCURRENCES_FOLDER_ID}#more`, 2, '(more occurrences available in History)', categoryIndex)
+        } else if (!eventBrowserLoading && visibleOccurrences.length === 0) {
+          pushMarker(`${EVENT_OCCURRENCES_FOLDER_ID}#empty`, 2, filterText ? 'No matching occurrences' : 'No occurrences', categoryIndex)
+        }
+      })
+
+      if (eventBrowserLoading) pushMarker(`${EVENTS_FOLDER_ID}#loading`, 1, '(loading event catalog and history…)', eventsIndex)
+      if (eventBrowserError) pushMarker(`${EVENTS_FOLDER_ID}#error`, 1, `(event browser partially unavailable: ${eventBrowserError})`, eventsIndex)
+    }
+  }
+
   return rows
 }
 
@@ -879,6 +1031,10 @@ export async function loadChildrenFor(row: NodeRow): Promise<void> {
     nodeType === 'relationshipType' ||
     id === OBJECTS_FOLDER_ID ||
     id === HIERARCHICAL_FOLDER_ID ||
+    id === EVENTS_FOLDER_ID ||
+    id === EVENT_TYPES_FOLDER_ID ||
+    id === EVENT_DECLARATIONS_FOLDER_ID ||
+    id === EVENT_OCCURRENCES_FOLDER_ID ||
     (id.startsWith('obj:') && !!(data as ObjectInstance | undefined)?.isComposition) ||
     (id.startsWith('hier:') && useExplorerStore.getState().relationshipErrors.has((data as ObjectInstance).elementId))
   if (!lazy) return fetchChildrenFor(client, row)
@@ -894,6 +1050,16 @@ export async function loadChildrenFor(row: NodeRow): Promise<void> {
 async function fetchChildrenFor(client: I3XClient, row: NodeRow): Promise<void> {
   const { setObjects, setChildObjects, mergeCompositionFlags, setCompositionErrors } = useExplorerStore.getState()
   const { id, nodeType, data } = row
+
+  if (
+    id === EVENTS_FOLDER_ID ||
+    id === EVENT_TYPES_FOLDER_ID ||
+    id === EVENT_DECLARATIONS_FOLDER_ID ||
+    id === EVENT_OCCURRENCES_FOLDER_ID
+  ) {
+    await refreshEventBrowser(client)
+    return
+  }
 
   // Synthetic grouping row: its related objects are resolved by the tree's
   // lazy visible-window effect (resolveRelationshipGroups), not by expanding it.

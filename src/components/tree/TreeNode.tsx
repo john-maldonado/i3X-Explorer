@@ -1,6 +1,7 @@
 import { memo, useState } from 'react'
 import { useExplorerStore, CHILD_PAGE_SIZE } from '../../stores/explorer'
 import type { Namespace, ObjectType, ObjectInstance } from '../../api/types'
+import type { EventDeclaration, IndustrialEvent, IndustrialEventType } from '../../api/events'
 import { Chevron } from '../common/Chevron'
 import { Spinner } from '../common/Spinner'
 import {
@@ -16,12 +17,19 @@ import {
   EllipsisIcon,
   CopyIcon,
   CheckIcon,
+  BroadcastIcon,
+  ClockIcon,
+  TargetIcon,
 } from '../common/icons'
 import {
   activateRow,
   isScalarSchemaType,
   OBJECTS_FOLDER_ID,
   HIERARCHICAL_FOLDER_ID,
+  EVENTS_FOLDER_ID,
+  EVENT_TYPES_FOLDER_ID,
+  EVENT_DECLARATIONS_FOLDER_ID,
+  EVENT_OCCURRENCES_FOLDER_ID,
 } from './treeData'
 import type { NodeRow, MoreRow } from './treeData'
 
@@ -42,6 +50,10 @@ export function TreeRowIcon({ row }: { row: NodeRow }) {
     case 'folder':
       if (row.id === OBJECTS_FOLDER_ID) return <GridIcon size={ICON_SIZE} className="text-i3x-text-muted" />
       if (row.id === HIERARCHICAL_FOLDER_ID) return <HierarchyIcon size={ICON_SIZE} className="text-i3x-text-muted" />
+      if (row.id === EVENTS_FOLDER_ID) return <BroadcastIcon size={ICON_SIZE} className="text-i3x-primary" />
+      if (row.id === EVENT_TYPES_FOLDER_ID) return <FileTextIcon size={ICON_SIZE} className="text-i3x-success" />
+      if (row.id === EVENT_DECLARATIONS_FOLDER_ID) return <TargetIcon size={ICON_SIZE} className="text-i3x-warning" />
+      if (row.id === EVENT_OCCURRENCES_FOLDER_ID) return <ClockIcon size={ICON_SIZE} className="text-i3x-violet" />
       return <LayersIcon size={ICON_SIZE} className="text-i3x-text-muted" />
     case 'namespace':
       return <GlobeIcon size={ICON_SIZE} className="text-i3x-primary" />
@@ -77,6 +89,15 @@ export function TreeRowIcon({ row }: { row: NodeRow }) {
 
     case 'relationshipGroup':
       return <LinkIcon size={ICON_SIZE} className="text-i3x-relationship" />
+
+    case 'eventType':
+      return <FileTextIcon size={ICON_SIZE} className="text-i3x-success" />
+
+    case 'eventDeclaration':
+      return <TargetIcon size={ICON_SIZE} className="text-i3x-warning" />
+
+    case 'eventOccurrence':
+      return <BroadcastIcon size={ICON_SIZE} className="text-i3x-violet" />
   }
 }
 
@@ -131,6 +152,9 @@ export const TreeNode = memo(function TreeNode({
   const copyValue =
     nodeType === 'namespace' ? (data as Namespace | undefined)?.uri
     : nodeType === 'folder' ? undefined
+    : nodeType === 'eventOccurrence' ? (data as IndustrialEvent | undefined)?.eventId
+    : nodeType === 'eventType' ? (data as IndustrialEventType | undefined)?.elementId
+    : nodeType === 'eventDeclaration' ? (data as EventDeclaration | undefined)?.elementId
     : (data as ObjectType | ObjectInstance | undefined)?.elementId
 
   const handleCopy = (event: React.MouseEvent) => {

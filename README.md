@@ -32,8 +32,10 @@ Product page: https://www.acetechnologies.net/i3x/ (source lives in the `ace-tec
 ### Industrial Events extension (feature branch)
 
 When a server advertises the optional Industrial Events v0.4 capability through
-`GET /info`, the toolbar exposes an **Events** workspace. It supports versioned
-event types and declarations, immutable occurrence publication, structured
+`GET /info`, the sidebar adds an **Events** tree beside the existing i3X model.
+Its **Event Types**, **Declarations**, and **Occurrences** branches open native
+detail panes, including exact-version schemas and immutable occurrence payloads.
+The toolbar also exposes an **Events** workspace for publication, structured
 historical queries with snapshot pagination and coverage reporting, and durable
 subscriptions with independent registrations. Live SSE, replay, resume,
 retention-gap reporting, sync, and explicit cumulative acknowledgment are shown

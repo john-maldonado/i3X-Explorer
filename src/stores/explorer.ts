@@ -1,16 +1,34 @@
 import { create } from 'zustand'
 import type { Namespace, ObjectType, ObjectInstance, RelationshipType } from '../api/types'
+import type { EventDeclaration, IndustrialEvent, IndustrialEventType } from '../api/events'
 import { buildObjectIndexes } from '../api/objectCatalog'
 import type { ObjectCatalog } from '../api/objectCatalog'
 import { sameJson } from './sameJson'
 
-export type TreeNodeType = 'namespace' | 'objectType' | 'relationshipType' | 'object' | 'folder'
+export type TreeNodeType =
+  | 'namespace'
+  | 'objectType'
+  | 'relationshipType'
+  | 'object'
+  | 'eventType'
+  | 'eventDeclaration'
+  | 'eventOccurrence'
+  | 'folder'
+
+export type TreeNodeData =
+  | Namespace
+  | ObjectType
+  | ObjectInstance
+  | RelationshipType
+  | IndustrialEventType
+  | EventDeclaration
+  | IndustrialEvent
 
 export interface TreeNode {
   id: string
   type: TreeNodeType
   label: string
-  data?: Namespace | ObjectType | ObjectInstance | RelationshipType
+  data?: TreeNodeData
   children?: TreeNode[]
   isLoading?: boolean
   isExpanded?: boolean
@@ -19,7 +37,7 @@ export interface TreeNode {
 export interface SelectedItem {
   type: TreeNodeType
   id: string
-  data: Namespace | ObjectType | ObjectInstance | RelationshipType
+  data: TreeNodeData
 }
 
 /** The tabs of the element detail view. Part of a history stop, see NavEntry. */
@@ -235,6 +253,15 @@ function expandedPathTo(
       expanded.add(`ns:${relationship.namespaceUri}`)
       expanded.add(`reltype:${relationship.elementId}`)
     }
+  } else if (item.type === 'eventType') {
+    expanded.add('folder:events')
+    expanded.add('folder:event-types')
+  } else if (item.type === 'eventDeclaration') {
+    expanded.add('folder:events')
+    expanded.add('folder:event-declarations')
+  } else if (item.type === 'eventOccurrence') {
+    expanded.add('folder:events')
+    expanded.add('folder:event-occurrences')
   }
 
   return expanded

@@ -9,6 +9,8 @@ import type { Namespace, ObjectType, ObjectInstance, RelationshipType } from '..
 import { RelationshipTypeDetail } from '../details/RelationshipTypeDetail'
 import { PerfProfiler } from '../../diagnostics/PerfProfiler'
 import { EventsView } from '../events/EventsView'
+import type { EventDeclaration, IndustrialEvent, IndustrialEventType } from '../../api/events'
+import { EventDeclarationTreeDetail, EventOccurrenceTreeDetail, EventTypeTreeDetail } from '../events/EventTreeDetails'
 
 /**
  * The main content panel. Top-level states, read straight off the current
@@ -85,6 +87,33 @@ export function MainPanel() {
     return (
       <SimpleDetailView label={relationshipType.displayName} kind="Relationship Type">
         <RelationshipTypeDetail relationshipType={relationshipType} />
+      </SimpleDetailView>
+    )
+  }
+
+  if (selectedItem.type === 'eventType') {
+    const eventType = selectedItem.data as IndustrialEventType
+    return (
+      <SimpleDetailView label={eventType.displayName} kind={`Event Type · ${eventType.version}`}>
+        <EventTypeTreeDetail eventType={eventType} />
+      </SimpleDetailView>
+    )
+  }
+
+  if (selectedItem.type === 'eventDeclaration') {
+    const declaration = selectedItem.data as EventDeclaration
+    return (
+      <SimpleDetailView label={declaration.displayName} kind="Event Declaration">
+        <EventDeclarationTreeDetail declaration={declaration} />
+      </SimpleDetailView>
+    )
+  }
+
+  if (selectedItem.type === 'eventOccurrence') {
+    const event = selectedItem.data as IndustrialEvent
+    return (
+      <SimpleDetailView label={event.eventId} kind="Immutable Event Occurrence">
+        <EventOccurrenceTreeDetail event={event} />
       </SimpleDetailView>
     )
   }
