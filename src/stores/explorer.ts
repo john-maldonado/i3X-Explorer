@@ -30,7 +30,7 @@ export type HomeTab = 'overview' | 'model' | 'insights'
 export type InsightsSection = 'summary' | 'conventions' | 'types'
 
 /** A full-panel page that overlays the selection, or none. */
-export type MainPage = 'diff' | null
+export type MainPage = 'diff' | 'events' | null
 
 /**
  * One stop in the navigation history: everything the main panel needs to

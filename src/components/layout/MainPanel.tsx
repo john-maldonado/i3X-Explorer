@@ -8,6 +8,7 @@ import { SimpleDetailView } from '../main/SimpleDetailView'
 import type { Namespace, ObjectType, ObjectInstance, RelationshipType } from '../../api/types'
 import { RelationshipTypeDetail } from '../details/RelationshipTypeDetail'
 import { PerfProfiler } from '../../diagnostics/PerfProfiler'
+import { EventsView } from '../events/EventsView'
 
 /**
  * The main content panel. Top-level states, read straight off the current
@@ -30,6 +31,14 @@ export function MainPanel() {
     return (
       <PerfProfiler id="Diff">
         <DiffView />
+      </PerfProfiler>
+    )
+  }
+
+  if (page === 'events') {
+    return (
+      <PerfProfiler id="Industrial Events">
+        <EventsView />
       </PerfProfiler>
     )
   }

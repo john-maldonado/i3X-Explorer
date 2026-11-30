@@ -4,13 +4,14 @@ import { useConnectionStore } from '../../stores/connection'
 import { POLL_OPTIONS, useExplorerStore } from '../../stores/explorer'
 import { useDiffStore } from '../../stores/diff'
 import { performConnect, performDisconnect } from '../../services/connection'
+import { getClient } from '../../api/client'
 import { cancelOAuthSignIn } from '../../auth/oauthSession'
 import { clearCatalogCache } from '../../data/catalogData'
 import { setPerfTraceEnabled } from '../../diagnostics/perfTrace'
 import { usePerfTraceEnabled } from '../../diagnostics/PerfProfiler'
 import { SearchModal } from '../search/SearchModal'
 import { AboutDialog } from './AboutDialog'
-import { SearchIcon, CheckIcon, RedirectIcon, BlockedIcon, CameraIcon, NewWindowIcon } from '../common/icons'
+import { SearchIcon, CheckIcon, RedirectIcon, BlockedIcon, CameraIcon, NewWindowIcon, BroadcastIcon } from '../common/icons'
 import { Spinner } from '../common/Spinner'
 import iconPng from '/icon.png'
 
@@ -65,7 +66,7 @@ export function Toolbar() {
     setUnsupportedServer: s.setUnsupportedServer
   })))
 
-  const { pollIntervalMs, setPollIntervalMs, catalogCacheEnabled, setCatalogCacheEnabled, triggerManualRefresh, sidebarCollapsed, toggleSidebar, goBack, goForward, selectItem } = useExplorerStore(useShallow(s => ({
+  const { pollIntervalMs, setPollIntervalMs, catalogCacheEnabled, setCatalogCacheEnabled, triggerManualRefresh, sidebarCollapsed, toggleSidebar, goBack, goForward, selectItem, openPage } = useExplorerStore(useShallow(s => ({
     pollIntervalMs: s.pollIntervalMs,
     setPollIntervalMs: s.setPollIntervalMs,
     catalogCacheEnabled: s.catalogCacheEnabled,
@@ -75,8 +76,10 @@ export function Toolbar() {
     toggleSidebar: s.toggleSidebar,
     goBack: s.goBack,
     goForward: s.goForward,
-    selectItem: s.selectItem
+    selectItem: s.selectItem,
+    openPage: s.openPage,
   })))
+  const supportsEvents = isConnected && getClient()?.getCapabilities()?.events !== undefined
   const objectCount = useExplorerStore(s => s.allObjects.length)
   const {
     snapshotBusy,
@@ -271,6 +274,17 @@ export function Toolbar() {
           <SearchIcon size={13} className="text-i3x-text-muted" />
           <span className="hidden sm:inline">Search</span>
         </button>
+        {supportsEvents && (
+          <button
+            onClick={() => openPage('events')}
+            title="Industrial Events: catalog, history, publication, and reliable subscriptions"
+            aria-label="Industrial Events"
+            className="px-3 py-1.5 text-xs bg-i3x-bg rounded border border-i3x-border hover:border-i3x-primary transition-colors motion-reduce:transition-none flex items-center gap-1.5 flex-shrink-0"
+          >
+            <BroadcastIcon size={13} className="text-i3x-primary" />
+            <span className="hidden sm:inline">Events</span>
+          </button>
+        )}
       </div>
 
       {/* Snapshot camera + settings gear + theme toggle. Connection status,

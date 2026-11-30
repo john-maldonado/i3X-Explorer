@@ -79,6 +79,21 @@ export interface InspectedResponse {
  * UI sits in "Connecting…" with nothing to report. Abort instead.
  */
 export const REQUEST_TIMEOUT_MS = 15_000
+const EVENT_CLIENT_ID_STORAGE_PREFIX = 'i3x-event-client-id:'
+
+/** Stable, non-secret subscription owner identity per server URL. */
+export function eventClientIdFor(baseUrl: string): string {
+  const key = `${EVENT_CLIENT_ID_STORAGE_PREFIX}${baseUrl.replace(/\/$/, '')}`
+  try {
+    const stored = localStorage.getItem(key)
+    if (stored) return stored
+    const created = crypto.randomUUID()
+    localStorage.setItem(key, created)
+    return created
+  } catch {
+    return crypto.randomUUID()
+  }
+}
 
 const RELATED_BY_TYPE_PAGE_SIZE = 1000
 const OBJECTS_LIST_CHUNK_SIZE = 500
@@ -267,13 +282,14 @@ export class I3XClient {
   // Capabilities matrix from GET /info; captured at connect
   private capabilities: ServerCapabilities | null = null
   // Event subscriptions share one stable identity so /list can discover all of them.
-  private readonly eventClientId = crypto.randomUUID()
+  private readonly eventClientId: string
   private inFlightReads = new Map<string, Promise<unknown>>()
 
   constructor(baseUrl: string, credentials?: ClientCredentials | null, auth?: AuthProvider) {
     this.baseUrl = baseUrl.replace(/\/$/, '')
     this.credentials = credentials ?? null
     this.auth = auth ?? new StaticAuthProvider(this.credentials)
+    this.eventClientId = eventClientIdFor(this.baseUrl)
   }
 
   getCredentials(): ClientCredentials | null {

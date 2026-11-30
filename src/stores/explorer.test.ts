@@ -126,6 +126,15 @@ describe('navigation history', () => {
     expect(state().activePage).toBe('diff')
   })
 
+  it('treats the Industrial Events workspace as a navigation stop', () => {
+    state().openPage('events')
+    expect(state().activePage).toBe('events')
+    state().goBack()
+    expect(state().activePage).toBeNull()
+    state().goForward()
+    expect(state().activePage).toBe('events')
+  })
+
   it('leaves the page on any navigation, and comes back to it', () => {
     state().openPage('diff')
     state().selectItem(item('pump'))

@@ -15,6 +15,7 @@ import { UpdateChecker } from './components/updater/UpdateChecker'
 import { TooltipLayer } from './components/common/TooltipLayer'
 import { ElementLinkNotice } from './components/common/ElementLinkNotice'
 import { PerfProfiler } from './diagnostics/PerfProfiler'
+import { EventTransportProvider } from './components/events/EventTransport'
 
 function App() {
   const showConnectionDialog = useConnectionStore(s => s.showConnectionDialog)
@@ -45,6 +46,7 @@ function App() {
     {/* The subscription transport lives above the views so switching tabs (or
         navigating away from an element) never tears down a live stream. */}
     <SubscriptionTransportProvider>
+    <EventTransportProvider>
       <div className="h-full flex flex-col bg-i3x-bg">
         <TooltipLayer />
         <PerfProfiler id="Toolbar">
@@ -80,6 +82,7 @@ function App() {
         {/* Desktop-only: the web build has no installer to nag users toward. */}
         {window.electronAPI && <UpdateChecker />}
       </div>
+    </EventTransportProvider>
     </SubscriptionTransportProvider>
     </QueryClientProvider>
   )
